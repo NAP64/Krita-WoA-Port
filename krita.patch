@@ -1,20 +1,77 @@
+diff --git a/libs/global/kis_algebra_2d.cpp b/libs/global/kis_algebra_2d.cpp
+index 0edc407d33..efce932bf3 100644
+--- a/libs/global/kis_algebra_2d.cpp
++++ b/libs/global/kis_algebra_2d.cpp
+@@ -980,11 +980,11 @@ boost::optional<QPointF> intersectLines(const QLineF &boundedLine, const QLineF
+     const QPointF B2 = boundedLine.p1();
+     const QPointF A2 = boundedLine.p2() - boundedLine.p1();
+ 
+-    Eigen::Matrix<float, 2, 2> A;
++    Eigen::Matrix<double, 2, 2> A;
+     A << A1.x(), -A2.x(),
+          A1.y(), -A2.y();
+ 
+-    Eigen::Matrix<float, 2, 1> B;
++    Eigen::Matrix<double, 2, 1> B;
+     B << B2.x() - B1.x(),
+          B2.y() - B1.y();
+ 
+@@ -992,7 +995,7 @@ boost::optional<QPointF> intersectLines(const QLineF &boundedLine, const QLineF
+         return boost::none;
+     }
+ 
+-    Eigen::Matrix<float, 2, 1> T;
++    Eigen::Matrix<double, 2, 1> T;
+ 
+     T = A.inverse() * B;
+ 
+diff --git a/packaging/linux/appimage/build-image.sh b/packaging/linux/appimage/build-image.sh
+index be35c51..9d99476 100755
+--- a/packaging/linux/appimage/build-image.sh
++++ b/packaging/linux/appimage/build-image.sh
+@@ -187,7 +187,7 @@ cp -r $DEPS_INSTALL_PREFIX/translations $APPDIR/usr/
+ if [ ! -d $APPDIR/usr/libstdcpp-fallback/ ] ; then
+     mkdir -p $APPDIR/usr/libstdcpp-fallback/
+     cd $APPDIR/usr/libstdcpp-fallback/
+-    cp  /usr/lib/x86_64-linux-gnu/libstdc++.so.6.* ./
++    cp  /usr/lib/$TRIPLET/libstdc++.so.6.* ./
+     ln -s `find ./ -name 'libstdc++.so.6.*' -maxdepth 1 -type f | head -n1 | xargs basename` libstdc++.so.6
+ fi
+ 
+@@ -379,8 +379,8 @@ done
+ 
+ EXTRA_RUNTIME_ARGUMENT=
+ 
+-if [ -f $DEPS_INSTALL_PREFIX/appimage-tools/share/runtime-x86_64 ]; then
+-  EXTRA_RUNTIME_ARGUMENT=-runtime-file=$DEPS_INSTALL_PREFIX/appimage-tools/share/runtime-x86_64
++if [ -f $DEPS_INSTALL_PREFIX/appimage-tools/share/runtime-${APPIMAGE_ARCHITECTURE} ]; then
++  EXTRA_RUNTIME_ARGUMENT=-runtime-file=$DEPS_INSTALL_PREFIX/appimage-tools/share/runtime-${APPIMAGE_ARCHITECTURE}
+ fi
+ 
+ EXTRA_VERBOSE_ARGUMENT=
 diff --git a/packaging/windows/package-complete.py b/packaging/windows/package-complete.py
-index c87b490772..ac64ffe341 100644
+index 2cd843f..a45551f 100644
 --- a/packaging/windows/package-complete.py
 +++ b/packaging/windows/package-complete.py
-@@ -320,7 +320,11 @@ for archLine in targetArchLines:
+@@ -320,11 +320,15 @@ for archLine in targetArchLines:
              TARGET_ARCH_LINE = archLine
  logger.info(f"-- {TARGET_ARCH_LINE}")
  IS_x64 = False
 -if not re.search("x86-64", TARGET_ARCH_LINE):
+-    logger.info("Target looks like x86")
+-else:
 +IS_arm64 = False
-+if re.search("arm64", TARGET_ARCH_LINE):
++if re.search(r"arm64|aarch64", TARGET_ARCH_LINE, re.IGNORECASE):
 +    logger.info("Target looks like arm64")
 +    IS_arm64 = True
-+elif not re.search("x86-64", TARGET_ARCH_LINE):
-     logger.info("Target looks like x86")
- else:
++elif re.search(r"x86[-_]64|amd64", TARGET_ARCH_LINE, re.IGNORECASE):
      logger.info("Target looks like x86_64")
+     IS_x64 = True
++else:
++    logger.info("Target looks like x86")
+ 
+ logger.info("")
+ logger.info("Testing for objcopy...")
 @@ -377,14 +381,20 @@ if IS_TDM:
  		# TDM-GCC x64
          os.environ['STDLIBS'] = "libgomp_64-1"

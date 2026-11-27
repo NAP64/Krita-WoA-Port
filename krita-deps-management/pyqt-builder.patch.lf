@@ -1,9 +1,9 @@
 diff --git a/ext_pyqt-builder/0002-bundle-arm64-rt-dlls.patch b/ext_pyqt-builder/0002-bundle-arm64-rt-dlls.patch
 new file mode 100644
-index 0000000..763e8b5
+index 0000000..6b31046
 --- /dev/null
 +++ b/ext_pyqt-builder/0002-bundle-arm64-rt-dlls.patch
-@@ -0,0 +1,50139 @@
+@@ -0,0 +1,50135 @@
 +diff --git a/pyqtbuild/bundle/dlls/msvc-arm64/concrt140.dll b/pyqtbuild/bundle/dlls/msvc-arm64/concrt140.dll
 +new file mode 100644
 +index 0000000000000000000000000000000000000000..15cfa72c16ad4ba6294c82244d850fd1cd58d4af
@@ -50090,13 +50090,11 @@ index 0000000..763e8b5
 +index f89b0a8..f909c23 100644
 +--- a/pyqtbuild/bundle/bundle.py
 ++++ b/pyqtbuild/bundle/bundle.py
-+@@ -107,7 +107,9 @@ def bundle(wheel_path, qt_dir, build_tag_suffix, msvc_runtime, openssl,
++@@ -107,7 +107,7 @@ def bundle(wheel_path, qt_dir, build_tag_suffix, msvc_runtime, openssl,
 +     # Bundle the relevant parts of the Qt installation.
 +     package.bundle_qt(target_qt_dir, platform_tag, exclude, ignore_missing)
 + 
 +-    if platform_tag in ('win32', 'win_amd64'):
-++    raise UserException(
-++            "Qt architecture '{0}' is unsupported".format(platform_tag))
 ++    if platform_tag in ('win32', 'win_amd64', 'win_arm64'):
 +         # Bundle the MSVC runtime if required.
 +         if msvc_runtime:
@@ -50105,13 +50103,11 @@ index 0000000..763e8b5
 +index f89b0a8..f909c23 100644
 +--- a/pyqtbuild/bundle/qt_wheel.py
 ++++ b/pyqtbuild/bundle/qt_wheel.py
-+@@ -134,7 +134,9 @@ def qt_wheel(package, qt_dir, build_tag, suffix, msvc_runtime, openssl,
++@@ -134,7 +134,7 @@ def qt_wheel(package, qt_dir, build_tag, suffix, msvc_runtime, openssl,
 +     lgpl = package.bundle_qt(target_qt_dir, platform_tag, exclude,
 +             ignore_missing=True, bindings=False, subwheel=subwheel)
 + 
 +-    if platform_tag in ('win32', 'win_amd64'):
-++    raise UserException(
-++            "Qt architecture '{0}' is unsupported".format(platform_tag))
 ++    if platform_tag in ('win32', 'win_amd64', 'win_arm64'):
 +         # Bundle the MSVC runtime if required.
 +         if msvc_runtime:
@@ -50143,22 +50139,3 @@ index 0000000..763e8b5
 + pyqtbuild/bundle/packages/__init__.py
 + pyqtbuild/bundle/packages/pyqt.py
 + pyqtbuild/bundle/packages/pyqt3d.py
-diff --git a/latest/deps-build-tools.yml b/latest/deps-build-tools.yml
-index 2abdc7d..c86d769 100644
---- a/latest/deps-build-tools.yml
-+++ b/latest/deps-build-tools.yml
-@@ -1,8 +1,8 @@
- - 'on': ['Windows']
-   'require':
-     "base/patch": "master"
--    "base/strawberryperl": "master"
-+#    "base/strawberryperl": "master"
- 
--- 'on': ['@all']
--  'require':
--    "base/nasm": "master"
-\ No newline at end of file
-+#- 'on': ['@all']
-+#  'require':
-+#    "base/nasm": "master"
-\ No newline at end of file
