@@ -50,8 +50,9 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Lowercase owner
+        id: owner-lc
         shell: bash
-        run: echo "OWNER_LC=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_ENV"
+        run: echo "owner_lc=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
 
       - name: Resolve latest stable Krita tag
         id: version
@@ -106,7 +107,7 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 355
     container:
-      image: ghcr.io/${{ env.OWNER_LC }}/krita-arm64-build:22.04
+      image: ghcr.io/${{ steps.owner-lc.outputs.owner_lc }}/krita-arm64-build:22.04
     strategy:
       fail-fast: false
       matrix:
@@ -129,7 +130,7 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 355
     container:
-      image: ghcr.io/${{ env.OWNER_LC }}/krita-arm64-build:22.04
+      image: ghcr.io/${{ steps.owner-lc.outputs.owner_lc }}/krita-arm64-build:22.04
     strategy:
       fail-fast: false
       matrix:
@@ -152,7 +153,7 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 355
     container:
-      image: ghcr.io/${{ env.OWNER_LC }}/krita-arm64-build:22.04
+      image: ghcr.io/${{ steps.owner-lc.outputs.owner_lc }}/krita-arm64-build:22.04
     strategy:
       fail-fast: false
       matrix:
@@ -175,7 +176,7 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 355
     container:
-      image: ghcr.io/${{ env.OWNER_LC }}/krita-arm64-build:22.04
+      image: ghcr.io/${{ steps.owner-lc.outputs.owner_lc }}/krita-arm64-build:22.04
     strategy:
       fail-fast: false
       matrix:
@@ -199,7 +200,7 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 355
     container:
-      image: ghcr.io/${{ env.OWNER_LC }}/krita-arm64-build:22.04
+      image: ghcr.io/${{ steps.owner-lc.outputs.owner_lc }}/krita-arm64-build:22.04
     strategy:
       fail-fast: false
       matrix:
@@ -223,7 +224,7 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 355
     container:
-      image: ghcr.io/${{ env.OWNER_LC }}/krita-arm64-build:22.04
+      image: ghcr.io/${{ steps.owner-lc.outputs.owner_lc }}/krita-arm64-build:22.04
     strategy:
       fail-fast: false
       matrix:
@@ -247,7 +248,7 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 355
     container:
-      image: ghcr.io/${{ env.OWNER_LC }}/krita-arm64-build:22.04
+      image: ghcr.io/${{ steps.owner-lc.outputs.owner_lc }}/krita-arm64-build:22.04
     strategy:
       fail-fast: false
       matrix:
