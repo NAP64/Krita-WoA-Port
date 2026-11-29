@@ -1,0 +1,84 @@
+# Configure and build Krita for Windows on ARM against the shared dependency
+# install, within a wall-clock budget.  Resumable across jobs via ccache
+# (same design as build-krita.sh).
+#
+# usage (pwsh):
+#   ./build-krita.ps1 -Budget 14400
+#
+# Required environment:
+#   KRITACI_KRITA_DIR   patched krita source checkout
+#   KRITACI_VERSION     version string (e.g. 5.3.5.1)
+#   (the workflow must have activated the PythonEnv / vsdevcmd / llvm-mingw
+#    PATH additions before calling this, as in the manual README procedure)
+# Optional:
+#   KRITACI_BASE        scratch root, identical on every run (default D:\ci)
+#
+# Exit codes: 0 = build finished, 75 = budget exhausted (rerun to continue).
+param(
+    [int]$Budget = 14400
+)
+
+$ErrorActionPreference = 'Continue'
+$base = if ($env:KRITACI_BASE) { $env:KRITACI_BASE } else { 'D:\ci' }
+$src = $env:KRITACI_KRITA_DIR
+$version = $env:KRITACI_VERSION
+
+$install = Join-Path $base 'install-win'
+$build = Join-Path $base 'krita-build-win'
+$state = Join-Path $base 'state-krita-win'
+$ccache = Join-Path $base 'ccache-krita-win'
+foreach ($d in @($state, $ccache)) { New-Item -ItemType Directory -Force -Path $d | Out-Null }
+
+if ((Test-Path (Join-Path $state 'BUILT')) -and (Test-Path (Join-Path $build '_build\bin\krita.exe'))) {
+    Write-Host "## Krita $version (Windows) is already built"
+    exit 0
+}
+
+$env:CCACHE_DIR = $ccache
+$env:CCACHE_MAXSIZE = '6G'
+
+$bdir = Join-Path $build '_build'
+New-Item -ItemType Directory -Force -Path $bdir | Out-Null
+Set-Location $bdir
+
+if (-not (Test-Path (Join-Path $bdir 'CMakeCache.txt'))) {
+    # The compiler comes from the activated environment (llvm-mingw clang,
+    # matching the dependency stack); ccache is used when on PATH.
+    $launcher = if (Get-Command ccache -ErrorAction SilentlyContinue) {
+        @('-DCMAKE_C_COMPILER_LAUNCHER=ccache', '-DCMAKE_CXX_COMPILER_LAUNCHER=ccache')
+    } else { @() }
+    & cmake -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DBUILD_TESTING=ON `
+        -DCMAKE_INSTALL_PREFIX=$install -DKRITA_ENABLE_PCH=OFF -DFOUNDATION_BUILD=ON `
+        -DHIDE_SAFE_ASSERTS=OFF @launcher $src > (Join-Path $state 'configure.log') 2>&1
+    if ($LASTEXITCODE -ne 0) {
+        Get-Content (Join-Path $state 'configure.log') -Tail 60
+        Write-Host '## configure failed'
+        exit 1
+    }
+}
+
+Write-Host "## Building Krita $version (Windows), budget ${Budget}s"
+$make = Start-Process -FilePath 'cmd' -ArgumentList '/c', 'ninja' `
+    -WorkingDirectory $bdir -RedirectStandardOutput build.cont.log `
+    -RedirectStandardError build.cont.err -NoNewWindow -PassThru
+$exited = $make.WaitForExit($Budget * 1000)
+if (-not $exited) {
+    & taskkill /T /F /PID $make.Id 2>$null | Out-Null
+    $make.WaitForExit()
+}
+Get-Content build.cont.log -Tail 5
+if ($make.ExitCode -eq 0 -and (Test-Path (Join-Path $bdir 'bin\krita.exe'))) {
+    New-Item -ItemType File -Force -Path (Join-Path $state 'BUILT') | Out-Null
+    Write-Host '## Krita build finished'
+    exit 0
+}
+if ($make.ExitCode -ne 0 -and -not (Test-Path (Join-Path $bdir 'bin\krita.exe'))) {
+    # Distinguish "killed by budget" from a real failure: a real failure
+    # leaves a CMake/ninja error line at the end of the log.
+    if (Select-String -Quiet -Path build.cont.log, build.cont.err -Pattern 'error|FAILED') {
+        Write-Host "## Build failed (rc=$($make.ExitCode))"
+        exit 1
+    }
+}
+Write-Host '## Build budget exhausted, ccache checkpointed; rerun to continue'
+exit 75

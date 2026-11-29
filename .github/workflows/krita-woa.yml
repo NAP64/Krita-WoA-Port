@@ -1,0 +1,259 @@
+name: Krita Windows on ARM (WoA)
+
+# Builds Krita 5.3.x (Qt5) for Windows arm64 on GitHub's hosted
+# windows-11-arm runners, following the manual procedure from the README:
+# llvm-mingw toolchain, MSVC-built OpenSSL (patched), the patched
+# krita-deps-management stack for Windows/Qt5/Shared, then Krita itself and
+# package-complete.py.
+#
+# NOT YET VALIDATED ON A REAL RUN: unlike the Linux flow, this pipeline has
+# not been executed locally (no Windows arm64 host available here).  Expect
+# to iterate; the resumable job-chain design keeps each attempt to <= 6 h and
+# caches all progress, so reruns are cheap.
+#
+# Prerequisites:
+#   * Repository variables (Settings -> Secrets and variables -> Actions ->
+#     Variables, all optional): DEPS_WIN_REPO, DEPS_WIN_BRANCH (default:
+#     krita-deps-management master, which now contains the former
+#     transition.now/win-clang21 work), LLVM_MINGW_URL, KRITA_ICO_ZIP_URL.
+#   * A 'patch-drift' issue label for the drift notifications.
+
+on:
+  schedule:
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+    inputs:
+      krita_version:
+        description: 'Krita version to build (empty = latest stable tag)'
+        required: false
+        type: string
+      force:
+        description: 'Rebuild even if a release already exists'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: krita-woa
+  cancel-in-progress: false
+
+env:
+  KRITA_UPSTREAM: https://invent.kde.org/graphics/krita.git
+  DEPS_UPSTREAM: ${{ vars.DEPS_WIN_REPO || 'https://github.com/KDE/krita-deps-management.git' }}
+  DEPS_WIN_BRANCH: ${{ vars.DEPS_WIN_BRANCH || 'master' }}
+  # x86_64-host llvm-mingw works on WoA runners through emulation; keep in
+  # sync with whatever the manual build uses (update to the latest release).
+  LLVM_MINGW_URL: ${{ vars.LLVM_MINGW_URL || 'https://github.com/msys2/llvm-mingw/releases/download/llvm-mingw-20260324-ucrt-x86_64/llvm-mingw-20260324-ucrt-x86_64.zip' }}
+  # Official Krita Windows zip used only to source krita.ico/kritafile.ico
+  # (icoutils does not build for aarch64).
+  KRITA_ICO_ZIP_URL: ${{ vars.KRITA_ICO_ZIP_URL || 'https://download.kde.org/stable/krita/5.3.5.1/krita-5.3.5.1-x64.zip' }}
+
+jobs:
+  detect:
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      version: ${{ steps.version.outputs.version }}
+      deps_sha: ${{ steps.shas.outputs.deps }}
+      patch_hash: ${{ steps.shas.outputs.patch_hash }}
+      skip: ${{ steps.release-check.outputs.skip }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve latest stable Krita tag
+        id: version
+        env:
+          INPUT_VERSION: ${{ inputs.krita_version }}
+        run: |
+          set -u
+          if [ -n "${INPUT_VERSION:-}" ]; then
+            tag="v$INPUT_VERSION"
+          else
+            tag=$(git ls-remote --tags --refs "$KRITA_UPSTREAM" \
+              | awk -F/ '{print $NF}' \
+              | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$' \
+              | sort -V | tail -1)
+          fi
+          version="${tag#v}"
+          # Windows builds the Qt5 flavour of the shared source tag.
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=5.3.${version#*.*.}" >> "$GITHUB_OUTPUT"
+          echo "## Krita $tag -> Windows Qt5: 5.3.${version#*.*.}"
+
+      - name: Resolve dependency branch head and patch hash
+        id: shas
+        run: |
+          set -u
+          echo "deps=$(git ls-remote "$DEPS_UPSTREAM" "refs/heads/$DEPS_WIN_BRANCH" | cut -f1)" >> "$GITHUB_OUTPUT"
+          echo "patch_hash=$(find krita.patch openssl.patch kdm ci docker -name '*.patch' -o -name '*.sh' -o -name '*.ps1' -o -name '*.py' -o -name '*.yml' -o -name '*.lf' 2>/dev/null | sort | xargs sha256sum | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+
+      - name: Skip when the release already exists
+        id: release-check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE: ${{ inputs.force }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if [ "${FORCE:-false}" = "true" ]; then
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          elif gh release view "v${VERSION}-woa" >/dev/null 2>&1; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "## Release v${VERSION}-woa already exists, nothing to do"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  # ---- dependency stack (resumable chain) -----------------------------------
+  woa-deps-1:
+    needs: detect
+    if: needs.detect.outputs.skip == 'false' && needs.detect.outputs.deps_sha != ''
+    runs-on: windows-11-arm
+    timeout-minutes: 355
+    name: WoA deps (1/4)
+    steps:
+      - uses: ./ci/actions/woa-deps-step
+        with:
+          attempt: '1'
+          deps-repo: ${{ env.DEPS_UPSTREAM }}
+          deps-branch: ${{ env.DEPS_WIN_BRANCH }}
+          deps-sha: ${{ needs.detect.outputs.deps_sha }}
+          patch-hash: ${{ needs.detect.outputs.patch_hash }}
+          llvm-mingw-url: ${{ env.LLVM_MINGW_URL }}
+
+  woa-deps-2:
+    needs: [detect, woa-deps-1]
+    if: always() && !cancelled() && needs.detect.outputs.skip == 'false' && needs.woa-deps-1.result == 'success'
+    runs-on: windows-11-arm
+    timeout-minutes: 355
+    name: WoA deps (2/4)
+    steps:
+      - uses: ./ci/actions/woa-deps-step
+        with:
+          attempt: '2'
+          deps-repo: ${{ env.DEPS_UPSTREAM }}
+          deps-branch: ${{ env.DEPS_WIN_BRANCH }}
+          deps-sha: ${{ needs.detect.outputs.deps_sha }}
+          patch-hash: ${{ needs.detect.outputs.patch_hash }}
+          llvm-mingw-url: ${{ env.LLVM_MINGW_URL }}
+
+  woa-deps-3:
+    needs: [detect, woa-deps-2]
+    if: always() && !cancelled() && needs.detect.outputs.skip == 'false' && needs.woa-deps-2.result == 'success'
+    runs-on: windows-11-arm
+    timeout-minutes: 355
+    name: WoA deps (3/4)
+    steps:
+      - uses: ./ci/actions/woa-deps-step
+        with:
+          attempt: '3'
+          deps-repo: ${{ env.DEPS_UPSTREAM }}
+          deps-branch: ${{ env.DEPS_WIN_BRANCH }}
+          deps-sha: ${{ needs.detect.outputs.deps_sha }}
+          patch-hash: ${{ needs.detect.outputs.patch_hash }}
+          llvm-mingw-url: ${{ env.LLVM_MINGW_URL }}
+
+  woa-deps-4:
+    needs: [detect, woa-deps-3]
+    if: always() && !cancelled() && needs.detect.outputs.skip == 'false' && needs.woa-deps-3.result == 'success'
+    runs-on: windows-11-arm
+    timeout-minutes: 355
+    name: WoA deps (4/4)
+    steps:
+      - uses: ./ci/actions/woa-deps-step
+        with:
+          attempt: '4'
+          deps-repo: ${{ env.DEPS_UPSTREAM }}
+          deps-branch: ${{ env.DEPS_WIN_BRANCH }}
+          deps-sha: ${{ needs.detect.outputs.deps_sha }}
+          patch-hash: ${{ needs.detect.outputs.patch_hash }}
+          llvm-mingw-url: ${{ env.LLVM_MINGW_URL }}
+
+  # ---- Krita (resumable chain) ------------------------------------------------
+  woa-krita-1:
+    needs: [detect, woa-deps-4]
+    if: needs.detect.outputs.skip == 'false'
+    runs-on: windows-11-arm
+    timeout-minutes: 355
+    name: WoA krita (1/3)
+    steps:
+      - uses: ./ci/actions/woa-krita-step
+        with:
+          attempt: '1'
+          krita-repo: ${{ env.KRITA_UPSTREAM }}
+          tag: ${{ needs.detect.outputs.tag }}
+          version: ${{ needs.detect.outputs.version }}
+          deps-sha: ${{ needs.detect.outputs.deps_sha }}
+          patch-hash: ${{ needs.detect.outputs.patch_hash }}
+          llvm-mingw-url: ${{ env.LLVM_MINGW_URL }}
+          ico-zip-url: ${{ env.KRITA_ICO_ZIP_URL }}
+
+  woa-krita-2:
+    needs: [detect, woa-krita-1]
+    if: always() && !cancelled() && needs.detect.outputs.skip == 'false' && needs.woa-krita-1.result == 'success'
+    runs-on: windows-11-arm
+    timeout-minutes: 355
+    name: WoA krita (2/3)
+    steps:
+      - uses: ./ci/actions/woa-krita-step
+        with:
+          attempt: '2'
+          krita-repo: ${{ env.KRITA_UPSTREAM }}
+          tag: ${{ needs.detect.outputs.tag }}
+          version: ${{ needs.detect.outputs.version }}
+          deps-sha: ${{ needs.detect.outputs.deps_sha }}
+          patch-hash: ${{ needs.detect.outputs.patch_hash }}
+          llvm-mingw-url: ${{ env.LLVM_MINGW_URL }}
+          ico-zip-url: ${{ env.KRITA_ICO_ZIP_URL }}
+
+  woa-krita-3:
+    needs: [detect, woa-krita-2]
+    if: always() && !cancelled() && needs.detect.outputs.skip == 'false' && needs.woa-krita-2.result == 'success'
+    runs-on: windows-11-arm
+    timeout-minutes: 355
+    name: WoA krita (3/3)
+    steps:
+      - uses: ./ci/actions/woa-krita-step
+        with:
+          attempt: '3'
+          krita-repo: ${{ env.KRITA_UPSTREAM }}
+          tag: ${{ needs.detect.outputs.tag }}
+          version: ${{ needs.detect.outputs.version }}
+          deps-sha: ${{ needs.detect.outputs.deps_sha }}
+          patch-hash: ${{ needs.detect.outputs.patch_hash }}
+          llvm-mingw-url: ${{ env.LLVM_MINGW_URL }}
+          ico-zip-url: ${{ env.KRITA_ICO_ZIP_URL }}
+
+  release:
+    needs: [detect, woa-krita-3]
+    if: needs.detect.outputs.skip == 'false'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download package
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.detect.outputs.version }}
+          TAG: ${{ needs.detect.outputs.tag }}
+        run: |
+          set -u
+          notes="Automated Windows on ARM build of Krita \`$TAG\` (Qt5 $VERSION), llvm-mingw/Clang toolchain. ctest results attached; see the workflow annotations for the failure baseline."
+          mkdir -p out
+          for d in artifacts/krita-woa-*; do
+            cp "$d"/*.zip out/ 2>/dev/null
+            [ -f "$d/ctest.xml" ] && cp "$d/ctest.xml" out/ctest-win.xml
+            [ -f "$d/ctest.log" ] && cp "$d/ctest.log" out/ctest-win.log
+          done
+          gh release create "v${VERSION}-woa" \
+            --title "Krita $VERSION Windows on ARM" \
+            --notes "$notes" \
+            out/*

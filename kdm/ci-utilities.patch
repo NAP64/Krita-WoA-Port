@@ -1,0 +1,104 @@
+Merged krita-ci-utilities patch (targets branch master).
+
+Windows parts:
+  * CommonUtils.py / split-debug-info.py: prefer llvm-objdump and
+    keep the .debug filename when moving it into the debug dir.
+
+Linux (shared-install) parts:
+  * run-ci-build.py: in shared-install mode projects install straight
+    into the shared prefix; deploy staging back there and skip the
+    archive/leak checks.
+  * seed-package-registry.py: drop the lazyResolveProjectDeps --skip-deps
+    bookkeeping, which re-resolves every project tree per iteration
+    (quadratic on the 74-project seed).
+---
+diff --git a/components/CommonUtils.py b/components/CommonUtils.py
+index 0de32f3..508df7b 100644
+--- a/components/CommonUtils.py
++++ b/components/CommonUtils.py
+@@ -112,7 +112,7 @@ def recursiveUpdate(d, u):
+     return d
+ 
+ def detectObjdump():
+-    for arg in ("objdump", "llvm-objdump"):
++    for arg in ("llvm-objdump", "objdump"):
+         commandToRun = f"{arg} --version"
+         ret = subprocess.call(commandToRun, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, shell=True)
+         if ret != 1:
+diff --git a/run-ci-build.py b/run-ci-build.py
+index 8d7dfc7..b33b3fc 100644
+--- a/run-ci-build.py
++++ b/run-ci-build.py
+@@ -676,6 +676,21 @@ for name, script in iterateThroughPostInstallScripts():
+         print("## Failed to run post-install script the project")
+         sys.exit(1)
+ 
++# In shared-install mode the external projects are installed straight into
++# the shared prefix. Deploy anything captured in the staging directory back
++# there and skip the normal archive/leak checks.
++if 'KDECI_SHARED_INSTALL_PATH' in os.environ and arguments.only_build:
++    if os.path.isdir(pathToArchive):
++        for filename in os.listdir(pathToArchive):
++            fullPath = os.path.join(pathToArchive, filename)
++            print("Copying {} -> {}".format(fullPath, os.path.join(installPath, filename)))
++            if os.path.isdir(fullPath):
++                MergeFolders.merge_folders(fullPath, os.path.join(installPath, filename))
++            else:
++                shutil.copy2(fullPath, os.path.join(installPath, filename))
++    print("## Shared install path is used, skipping staging capture")
++    sys.exit(0)
++
+ leakedFiles = []
+ 
+ for root, dirs, files in os.walk(installPath):
+diff --git a/seed-package-registry.py b/seed-package-registry.py
+index 1a79093..07eb13b 100644
+--- a/seed-package-registry.py
++++ b/seed-package-registry.py
+@@ -179,20 +179,6 @@ while len(projectsToBuild) != 0:
+             flat_args = [item for sublist in arguments.extra_cmake_args for item in sublist]
+             commandToRun += ' ' + ' '.join(['--extra-cmake-args=' + arg for arg in flat_args])
+ 
+-        if 'KDECI_SHARED_INSTALL_PATH' in os.environ:
+-            requiredBuildDepsSet = set()
+-            for dep, depBranch in projectBuildDependencies[identifier].items():
+-                requiredBuildDepsSet.update(
+-                    lazyResolveProjectDeps(workingDirectory,
+-                                           dep, depBranch,
+-                                           builtProjects.keys(),
+-                                           dependencyResolver))
+-
+-            depsToExclude = requiredBuildDepsSet.intersection(allPresentProjectsInSharedInstall)
+-
+-            if depsToExclude:
+-                commandToRun += ' --skip-deps ' + ' '.join(depsToExclude)
+-
+         print('## Run project build: {}'.format(commandToRun))
+ 
+         # Then run it!
+@@ -207,12 +193,6 @@ while len(projectsToBuild) != 0:
+ 
+         # Add it to the list of projects we've built
+         builtProjects[ identifier ] = branch
+-        if 'KDECI_SHARED_INSTALL_PATH' in os.environ:
+-            allPresentProjectsInSharedInstall.update(
+-                lazyResolveProjectDeps(workingDirectory,
+-                                       identifier, branch,
+-                                       builtProjects.keys(),
+-                                       dependencyResolver))
+ 
+ 
+ ####
+diff --git a/split-debug-info.py b/split-debug-info.py
+index 7d1146d..7b59bbf 100644
+--- a/split-debug-info.py
++++ b/split-debug-info.py
+@@ -48,7 +48,7 @@ def split_debug(rootDir, relativeFileName, logger, objdumpBinary):
+     if not os.path.isdir(debugDir):
+         os.mkdir(debugDir)
+ 
+-    shutil.move(f"{fileName}.debug", debugDir + os.path.sep)
++    shutil.move(f"{fileName}.debug", debugDir + os.path.sep + os.path.basename(fileName) + ".debug")
+ 
+     commandToRun = ["strip", "--strip-debug", fileName]
+     logger.debug(f"Running {' '.join(commandToRun)}")

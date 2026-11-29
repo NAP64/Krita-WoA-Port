@@ -1,0 +1,152 @@
+name: 'Krita build step'
+description: >
+  One resumable slice of the Krita build: restore the finished dependency
+  install plus the ccache checkpoint, compile within the time budget, and on
+  completion install, test and package the AppImage.
+inputs:
+  flavor:
+    description: 'qt6 or qt5'
+    required: true
+  attempt:
+    description: 'position in the job chain (used only for cache keys)'
+    required: true
+  krita-repo:
+    description: 'krita git URL'
+    required: true
+  tag:
+    description: 'krita source tag, e.g. v6.0.5.1'
+    required: true
+  version:
+    description: 'version this flavour produces, e.g. 6.0.5.1 or 5.3.5.1'
+    required: true
+  deps-sha:
+    description: 'krita-deps-management branch head sha (cache key)'
+    required: true
+  patch-hash:
+    description: 'hash of the patches (cache key)'
+    required: true
+  budget:
+    description: 'wall-clock budget in seconds for compilation'
+    default: '14400'
+    required: false
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+
+    - name: Restore dependency install
+      uses: actions/cache/restore@v4
+      with:
+        path: |
+          /ci/install-${{ inputs.flavor }}
+          /ci/state-${{ inputs.flavor }}
+          /ci/downloads-${{ inputs.flavor }}
+        key: deps-${{ inputs.flavor }}-${{ inputs.deps-sha }}-${{ inputs.patch-hash }}-restore-${{ inputs.attempt }}
+        restore-keys: |
+          deps-${{ inputs.flavor }}-${{ inputs.deps-sha }}-${{ inputs.patch-hash }}-
+
+    - name: Check dependency stack
+      shell: bash
+      run: |
+        set -u
+        if [ ! -f "/ci/state-${{ inputs.flavor }}/COMPLETE" ]; then
+          echo "::error::dependency stack for ${{ inputs.flavor }} is not complete; the deps chain needs more attempts"
+          exit 1
+        fi
+
+    - name: Restore Krita checkpoint
+      uses: actions/cache/restore@v4
+      with:
+        path: |
+          /ci/ccache-krita-${{ inputs.flavor }}
+          /ci/state-krita-${{ inputs.flavor }}
+        key: krita-${{ inputs.flavor }}-${{ inputs.version }}-${{ inputs.patch-hash }}-ckpt-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.attempt }}
+        restore-keys: |
+          krita-${{ inputs.flavor }}-${{ inputs.version }}-${{ inputs.patch-hash }}-
+
+    - name: Check state
+      id: check
+      shell: bash
+      run: |
+        set -u
+        mkdir -p "/ci/state-krita-${{ inputs.flavor }}"
+        if [ -f "/ci/state-krita-${{ inputs.flavor }}/FINALIZED" ]; then
+          echo "done=true" >> "$GITHUB_OUTPUT"
+          echo "## Already packaged in an earlier attempt"
+        else
+          echo "done=false" >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: Fetch and patch Krita
+      if: steps.check.outputs.done != 'true'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -u
+        patch_file="$GITHUB_ACTION_PATH/../../../krita.patch"
+        rm -rf /ci/krita-${{ inputs.flavor }}
+        git clone --depth 1 --branch '${{ inputs.tag }}' '${{ inputs.krita-repo }}' /ci/krita-${{ inputs.flavor }}
+        if ! git -C /ci/krita-${{ inputs.flavor }} apply --check "$patch_file"; then
+          echo "::error::$(basename "$patch_file") no longer applies to ${{ inputs.tag }}"
+          if ! gh issue list --label patch-drift --state open --search "krita ${{ inputs.flavor }} in:title" --json number | grep -q '"number"'; then
+            gh issue create --label patch-drift \
+              --title "krita patch drift (${{ inputs.flavor }}) at ${{ inputs.tag }}" \
+              --body "The patch \`$(basename "$patch_file")\` no longer applies to \`${{ inputs.krita-repo }}@${{ inputs.tag }}\` (run ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})." || true
+          fi
+          exit 1
+        fi
+        git -C /ci/krita-${{ inputs.flavor }} apply "$patch_file"
+
+    - name: Build Krita
+      id: build
+      if: steps.check.outputs.done != 'true'
+      shell: bash
+      run: |
+        set -u
+        rc=0
+        KRITACI_KRITA_DIR=/ci/krita-${{ inputs.flavor }} \
+        KRITACI_VERSION='${{ inputs.version }}' \
+          bash "$GITHUB_ACTION_PATH/../../build-krita.sh" '${{ inputs.flavor }}' '${{ inputs.budget }}' || rc=$?
+        echo "rc=$rc" >> "$GITHUB_OUTPUT"
+        if [ $rc -eq 75 ]; then
+          echo "::notice::Compilation budget exhausted, continuing in the next job"
+          exit 0
+        fi
+        exit $rc
+
+    - name: Install, test and package
+      id: finalize
+      if: steps.check.outputs.done != 'true' && steps.build.outputs.rc == '0'
+      shell: bash
+      run: |
+        set -u
+        KRITACI_KRITA_DIR=/ci/krita-${{ inputs.flavor }} \
+        KRITACI_VERSION='${{ inputs.version }}' \
+        KRITACI_RESULTS=/ci/results-${{ inputs.flavor }} \
+          bash "$GITHUB_ACTION_PATH/../../finalize-krita.sh" '${{ inputs.flavor }}'
+        touch /ci/state-krita-${{ inputs.flavor }}/FINALIZED
+
+    - name: Upload AppImage and test results
+      if: steps.check.outputs.done != 'true' && steps.finalize.outcome == 'success'
+      uses: actions/upload-artifact@v4
+      with:
+        name: krita-${{ inputs.flavor }}-${{ inputs.version }}-arm64
+        path: |
+          /ci/results-${{ inputs.flavor }}/krita-${{ inputs.version }}-aarch64.AppImage
+          /ci/results-${{ inputs.flavor }}/krita-${{ inputs.version }}-aarch64.AppImage.zsync
+          /ci/results-${{ inputs.flavor }}/ctest.xml
+          /ci/results-${{ inputs.flavor }}/ctest.log
+        if-no-files-found: error
+
+    - name: Save Krita checkpoint
+      if: always()
+      uses: actions/cache/save@v4
+      with:
+        path: |
+          /ci/ccache-krita-${{ inputs.flavor }}
+          /ci/state-krita-${{ inputs.flavor }}
+        key: krita-${{ inputs.flavor }}-${{ inputs.version }}-${{ inputs.patch-hash }}-ckpt-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.attempt }}

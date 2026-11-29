@@ -1,0 +1,39 @@
+name: Build arm64 build container
+
+# Builds docker/Dockerfile and publishes it to GHCR.  The main
+# krita-arm64 workflow runs its compile jobs inside this image, so the apt
+# dependency installation only happens here, not on every build.
+
+on:
+  push:
+    paths:
+      - docker/**
+      - .github/workflows/docker-image.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: linux-arm64/docker
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/krita-arm64-build:22.04
+            ghcr.io/${{ github.repository_owner }}/krita-arm64-build:latest

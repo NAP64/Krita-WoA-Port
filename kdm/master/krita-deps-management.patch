@@ -1,5 +1,5 @@
 diff --git a/cmake/base-dep-options.cmake b/cmake/base-dep-options.cmake
-index 2bd6d1a..b3eafad 100644
+index 2bd6d1a..6b3bcb3 100644
 --- a/cmake/base-dep-options.cmake
 +++ b/cmake/base-dep-options.cmake
 @@ -41,6 +41,17 @@ endif()
@@ -33,6 +33,67 @@ index 4de85a7..960e298 100644
  
  if (DEFINED ENV{DESTDIR})
      set(DESTDIR $ENV{DESTDIR})
+diff --git a/ext_appimagetool/CMakeLists.txt b/ext_appimagetool/CMakeLists.txt
+index b768ec3..8adacb9 100644
+--- a/ext_appimagetool/CMakeLists.txt
++++ b/ext_appimagetool/CMakeLists.txt
+@@ -5,11 +5,33 @@ include(${CMAKE_SOURCE_DIR}/../cmake/base-dep-options.cmake)
+ 
+ set(BOOTSTRAP_PREFIX ${CMAKE_CURRENT_BINARY_DIR}/bootstrap_prefix)
+ 
++if (CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64)$")
++    set(APPIMAGETOOL_URL
++        https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-aarch64.AppImage)
++    set(APPIMAGETOOL_HASH
++        SHA256=f0837e7448a0c1e4e650a93bb3e85802546e60654ef287576f46c71c126a9158)
++    set(APPIMAGETOOL_RUNTIME_URL
++        https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-aarch64)
++    set(APPIMAGETOOL_RUNTIME_HASH
++        SHA256=00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444)
++    set(APPIMAGETOOL_RUNTIME_NAME runtime-aarch64)
++else()
++    # Release https://github.com/AppImage/appimagetool/releases/tag/1.9.1 (4 dec 2025)
++    set(APPIMAGETOOL_URL
++        https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage)
++    set(APPIMAGETOOL_HASH
++        SHA256=ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0)
++    set(APPIMAGETOOL_RUNTIME_URL
++        https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64)
++    set(APPIMAGETOOL_RUNTIME_HASH
++        SHA256=2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d)
++    set(APPIMAGETOOL_RUNTIME_NAME runtime-x86_64)
++endif()
++
+ ExternalProject_Add( ext_appimagetool-binary
+     DOWNLOAD_DIR ${EXTERNALS_DOWNLOAD_DIR}
+-    # Release https://github.com/AppImage/appimagetool/releases/tag/1.9.1 (4 dec 2025)
+-    URL https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage
+-    URL_HASH SHA256=ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
++    URL ${APPIMAGETOOL_URL}
++    URL_HASH ${APPIMAGETOOL_HASH}
+     DOWNLOAD_NO_EXTRACT TRUE
+ 
+     UPDATE_COMMAND ""
+@@ -24,8 +46,8 @@ ExternalProject_Add( ext_appimagetool-binary
+ 
+ ExternalProject_Add( ext_appimagetool-runtime
+     DOWNLOAD_DIR ${EXTERNALS_DOWNLOAD_DIR}
+-    URL https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64
+-    URL_HASH SHA256=2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
++    URL ${APPIMAGETOOL_RUNTIME_URL}
++    URL_HASH ${APPIMAGETOOL_RUNTIME_HASH}
+     DOWNLOAD_NO_EXTRACT TRUE
+ 
+     UPDATE_COMMAND ""
+@@ -33,7 +55,7 @@ ExternalProject_Add( ext_appimagetool-runtime
+     BUILD_COMMAND ""
+ 
+     INSTALL_COMMAND ${CMAKE_COMMAND} -E make_directory ${BOOTSTRAP_PREFIX}/share
+-            COMMAND ${CMAKE_COMMAND} -E copy <DOWNLOADED_FILE> ${BOOTSTRAP_PREFIX}/share
++            COMMAND ${CMAKE_COMMAND} -E copy <DOWNLOADED_FILE> ${BOOTSTRAP_PREFIX}/share/${APPIMAGETOOL_RUNTIME_NAME}
+ 
+     UPDATE_COMMAND ""
+ )
 diff --git a/ext_brotli/CMakeLists.txt b/ext_brotli/CMakeLists.txt
 index 0ad48e5..e02f231 100644
 --- a/ext_brotli/CMakeLists.txt
@@ -64,7 +125,7 @@ index 1c6907a..e1ce4fa 100644
  endif()
  
 diff --git a/ext_icoutils/CMakeLists.txt b/ext_icoutils/CMakeLists.txt
-index 075557b..9ed44eb 100644
+index 075557b..97ae2b1 100644
 --- a/ext_icoutils/CMakeLists.txt
 +++ b/ext_icoutils/CMakeLists.txt
 @@ -3,6 +3,16 @@ cmake_minimum_required(VERSION 3.29)
@@ -99,8 +160,21 @@ index a7ad044..a293316 100644
      endif()
  endif()
  
+diff --git a/ext_lzma/CMakeLists.txt b/ext_lzma/CMakeLists.txt
+index 7c362bc..40e48da 100644
+--- a/ext_lzma/CMakeLists.txt
++++ b/ext_lzma/CMakeLists.txt
+@@ -13,7 +13,7 @@ ExternalProject_Add( ext_lzma
+     URL https://github.com/tukaani-project/xz/releases/download/v5.8.3/xz-5.8.3.tar.gz
+     URL_HASH SHA256=3d3a1b973af218114f4f889bbaa2f4c037deaae0c8e815eec381c3d546b974a0
+ 
+-    CMAKE_ARGS -DCMAKE_INSTALL_PREFIX=${EXTPREFIX} -DCMAKE_BUILD_TYPE=${GLOBAL_BUILD_TYPE} ${GLOBAL_PROFILE}
++    CMAKE_ARGS -DCMAKE_INSTALL_PREFIX=${EXTPREFIX} -DCMAKE_BUILD_TYPE=${GLOBAL_BUILD_TYPE} -DBUILD_SHARED_LIBS=ON ${GLOBAL_PROFILE}
+ )
+ 
+ krita_add_to_ci_targets(ext_lzma)
 diff --git a/ext_nasm/CMakeLists.txt b/ext_nasm/CMakeLists.txt
-index f0cfaf5..68e9bc4 100644
+index f0cfaf5..7b67701 100644
 --- a/ext_nasm/CMakeLists.txt
 +++ b/ext_nasm/CMakeLists.txt
 @@ -3,6 +3,16 @@ cmake_minimum_required(VERSION 3.29)
@@ -142,7 +216,7 @@ index d4458bd..15f4cac 100644
      if (MSVC)
      # Use the binaries from ConanCenter
 diff --git a/ext_opus/CMakeLists.txt b/ext_opus/CMakeLists.txt
-index ebecdf8..66cbb71 100644
+index ebecdf8..b4ee68d 100644
 --- a/ext_opus/CMakeLists.txt
 +++ b/ext_opus/CMakeLists.txt
 @@ -3,6 +3,11 @@ cmake_minimum_required(VERSION 3.29)
@@ -157,7 +231,7 @@ index ebecdf8..66cbb71 100644
  ExternalProject_Add(
      ext_opus
      DOWNLOAD_DIR ${EXTERNALS_DOWNLOAD_DIR}
-@@ -15,6 +21,7 @@ ExternalProject_Add(
+@@ -15,6 +20,7 @@ ExternalProject_Add(
          -DCMAKE_BUILD_TYPE=${GLOBAL_BUILD_TYPE}
          -DBUILD_SHARED_LIBS=TRUE
          -DOPUS_STACK_PROTECTOR=OFF
@@ -188,7 +262,7 @@ index 6999208..f03d25b 100644
  elseif(WIN32)
 +    if (KRITA_WINDOWS_ARM64)
 +        set(PYTHON_EMBED_DOWNLOAD_ARGS
-+            URL https://www.python.org/ftp/python/3.13.16/python-3.13.16-embed-arm64.zip)
++            URL https://www.python.org/ftp/python/3.13.18/python-3.13.18-embed-arm64.zip)
 +    else()
 +        set(PYTHON_EMBED_DOWNLOAD_ARGS
 +            URL https://www.python.org/ftp/python/3.13.5/python-3.13.5-embed-amd64.zip
@@ -203,6 +277,51 @@ index 6999208..f03d25b 100644
  
          CONFIGURE_COMMAND ""
          BUILD_COMMAND ""
+diff --git a/ext_qt/CMakeLists.txt b/ext_qt/CMakeLists.txt
+index 78b5f56..44aae7a 100644
+--- a/ext_qt/CMakeLists.txt
++++ b/ext_qt/CMakeLists.txt
+@@ -225,13 +225,22 @@ elseif (NOT APPLE)
+         list(APPEND QT_DEBUG_OPTIONS -sanitize address)
+     endif ()
+ 
++    # Qt's configure defaults to the linux-g++ mkspec even when CC/CXX point
++    # at Clang. Select the matching mkspec and compiler explicitly.
++    if (CMAKE_CXX_COMPILER_ID MATCHES "Clang")
++        set(QT_COMPILER_OPTIONS
++            -platform linux-clang
++            -no-feature-qml-jit
++            "QMAKE_CC=${CMAKE_C_COMPILER}"
++            "QMAKE_CXX=${CMAKE_CXX_COMPILER}")
++    endif()
+ 
+     ExternalProject_Add(
+       ext_qt
+       DOWNLOAD_DIR ${EXTERNALS_DOWNLOAD_DIR}
+       GIT_REPOSITORY https://invent.kde.org/szaman/qt5.git
+       GIT_TAG ${QT_GIT_TAG}
+-      GIT_SUBMODULES qtbase qtdeclarative qtimageformats qttools qtsvg qtx11extras qttranslations qtquickcontrols2 qtgraphicaleffects
++      GIT_SUBMODULES qtbase qtdeclarative qtimageformats qttools qtsvg qtx11extras qttranslations qtquickcontrols2 qtgraphicaleffects qtwayland
+       GIT_SUBMODULES_RECURSE false
+       GIT_PROGRESS true
+       GIT_REMOTE_UPDATE_STRATEGY REBASE
+@@ -244,7 +253,7 @@ elseif (NOT APPLE)
+           -opensource -confirm-license
+           -feature-relocatable -openssl-linked OPENSSL_PREFIX=${EXTPREFIX} -verbose -nomake examples
+           -skip qt3d -skip qtactiveqt -skip qtcanvas3d -skip qtconnectivity
+-          -skip qtlocation -skip qtwayland -skip qtwebchannel -skip qtwebengine
++          -skip qtlocation -skip qtwebchannel -skip qtwebengine
+           -skip qtwebsockets -skip qtwebview -skip qtandroidextras -skip qtserialport
+           -skip qtdatavis3d -skip qtvirtualkeyboard -skip qtspeech -skip qtsensors
+           -skip qtgamepad -skip qtscxml -skip qtremoteobjects -skip qtxmlpatterns
+@@ -253,6 +262,7 @@ elseif (NOT APPLE)
+           -skip qtvirtualkeyboard -qt-sqlite
+           -system-zlib -system-libpng -system-libjpeg -system-freetype -system-harfbuzz
+           ${QT_DEBUG_OPTIONS}
++          ${QT_COMPILER_OPTIONS}
+ 
+       BUILD_COMMAND ${QT_BUILD_COMMAND}
+       INSTALL_COMMAND ${QT_INSTALL_COMMAND}
 diff --git a/ext_sip/0001-Fix-version-tuple-w-none.patch b/ext_sip/0001-Fix-version-tuple-w-none.patch
 new file mode 100644
 index 0000000..2521456
@@ -361,77 +480,3 @@ index d39062d..02fa60d 100644
  wheel
  meson
 +pefile
-diff --git a/ext_appimagetool/CMakeLists.txt b/ext_appimagetool/CMakeLists.txt
-index b768ec3..a38a751 100644
---- a/ext_appimagetool/CMakeLists.txt
-+++ b/ext_appimagetool/CMakeLists.txt
-@@ -5,11 +5,33 @@ include(${CMAKE_SOURCE_DIR}/../cmake/base-dep-options.cmake)
- 
- set(BOOTSTRAP_PREFIX ${CMAKE_CURRENT_BINARY_DIR}/bootstrap_prefix)
- 
-+if (CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64)$")
-+    set(APPIMAGETOOL_URL
-+        https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-aarch64.AppImage)
-+    set(APPIMAGETOOL_HASH
-+        SHA256=f0837e7448a0c1e4e650a93bb3e85802546e60654ef287576f46c71c126a9158)
-+    set(APPIMAGETOOL_RUNTIME_URL
-+        https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-aarch64)
-+    set(APPIMAGETOOL_RUNTIME_HASH
-+        SHA256=00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444)
-+    set(APPIMAGETOOL_RUNTIME_NAME runtime-aarch64)
-+else()
-+    # Release https://github.com/AppImage/appimagetool/releases/tag/1.9.1 (4 dec 2025)
-+    set(APPIMAGETOOL_URL
-+        https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage)
-+    set(APPIMAGETOOL_HASH
-+        SHA256=ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0)
-+    set(APPIMAGETOOL_RUNTIME_URL
-+        https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64)
-+    set(APPIMAGETOOL_RUNTIME_HASH
-+        SHA256=2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d)
-+    set(APPIMAGETOOL_RUNTIME_NAME runtime-x86_64)
-+endif()
-+
- ExternalProject_Add( ext_appimagetool-binary
-     DOWNLOAD_DIR ${EXTERNALS_DOWNLOAD_DIR}
--    # Release https://github.com/AppImage/appimagetool/releases/tag/1.9.1 (4 dec 2025)
--    URL https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage
--    URL_HASH SHA256=ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
-+    URL ${APPIMAGETOOL_URL}
-+    URL_HASH ${APPIMAGETOOL_HASH}
-     DOWNLOAD_NO_EXTRACT TRUE
- 
-     UPDATE_COMMAND ""
-@@ -24,8 +46,8 @@ ExternalProject_Add( ext_appimagetool-binary
- 
- ExternalProject_Add( ext_appimagetool-runtime
-     DOWNLOAD_DIR ${EXTERNALS_DOWNLOAD_DIR}
--    URL https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64
--    URL_HASH SHA256=2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
-+    URL ${APPIMAGETOOL_RUNTIME_URL}
-+    URL_HASH ${APPIMAGETOOL_RUNTIME_HASH}
-     DOWNLOAD_NO_EXTRACT TRUE
- 
-     UPDATE_COMMAND ""
-@@ -33,7 +55,7 @@ ExternalProject_Add( ext_appimagetool-runtime
-     BUILD_COMMAND ""
- 
-     INSTALL_COMMAND ${CMAKE_COMMAND} -E make_directory ${BOOTSTRAP_PREFIX}/share
--            COMMAND ${CMAKE_COMMAND} -E copy <DOWNLOADED_FILE> ${BOOTSTRAP_PREFIX}/share
-+            COMMAND ${CMAKE_COMMAND} -E copy <DOWNLOADED_FILE> ${BOOTSTRAP_PREFIX}/share/${APPIMAGETOOL_RUNTIME_NAME}
- 
-     UPDATE_COMMAND ""
- )
-diff --git a/ext_lzma/CMakeLists.txt b/ext_lzma/CMakeLists.txt
-index 7c362bc..40e48da 100644
---- a/ext_lzma/CMakeLists.txt
-+++ b/ext_lzma/CMakeLists.txt
-@@ -13,7 +13,7 @@ ExternalProject_Add( ext_lzma
-     URL https://github.com/tukaani-project/xz/releases/download/v5.8.3/xz-5.8.3.tar.gz
-     URL_HASH SHA256=3d3a1b973af218114f4f889bbaa2f4c037deaae0c8e815eec381c3d546b974a0
- 
--    CMAKE_ARGS -DCMAKE_INSTALL_PREFIX=${EXTPREFIX} -DCMAKE_BUILD_TYPE=${GLOBAL_BUILD_TYPE} ${GLOBAL_PROFILE}
-+    CMAKE_ARGS -DCMAKE_INSTALL_PREFIX=${EXTPREFIX} -DCMAKE_BUILD_TYPE=${GLOBAL_BUILD_TYPE} -DBUILD_SHARED_LIBS=ON ${GLOBAL_PROFILE}
- )
- 
- krita_add_to_ci_targets(ext_lzma)

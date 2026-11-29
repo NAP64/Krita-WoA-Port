@@ -1,0 +1,123 @@
+name: 'Dependency stack step'
+description: >
+  One resumable slice of the krita-deps-management build.  Restore the
+  checkpoint cache, build as many projects as the time budget allows, save
+  the checkpoint again.  Re-run this action (as the next job in the chain)
+  until the COMPLETE marker appears.
+inputs:
+  flavor:
+    description: 'qt6 or qt5'
+    required: true
+  attempt:
+    description: 'position in the job chain (used only for cache keys)'
+    required: true
+  deps-repo:
+    description: 'krita-deps-management git URL'
+    required: true
+  deps-branch:
+    description: 'krita-deps-management branch for this flavour'
+    required: true
+  deps-sha:
+    description: 'branch head sha, part of the cache key'
+    required: true
+  patch-hash:
+    description: 'hash of the patches, part of the cache key'
+    required: true
+  budget:
+    description: 'wall-clock budget in seconds for this slice'
+    default: '16200'
+    required: false
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+
+    - name: Restore checkpoint
+      uses: actions/cache/restore@v4
+      with:
+        path: |
+          /ci/install-${{ inputs.flavor }}
+          /ci/state-${{ inputs.flavor }}
+          /ci/downloads-${{ inputs.flavor }}
+          /ci/cache-${{ inputs.flavor }}
+        key: deps-${{ inputs.flavor }}-${{ inputs.deps-sha }}-${{ inputs.patch-hash }}-ckpt-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.attempt }}
+        restore-keys: |
+          deps-${{ inputs.flavor }}-${{ inputs.deps-sha }}-${{ inputs.patch-hash }}-
+
+    - name: Fetch sources
+      shell: bash
+      run: |
+        set -u
+        mkdir -p /ci
+        if [ ! -d /ci/deps-${{ inputs.flavor }} ]; then
+          git clone --depth 1 --branch '${{ inputs.deps-branch }}' '${{ inputs.deps-repo }}' /ci/deps-${{ inputs.flavor }}
+        fi
+        if [ ! -d /ci/ci-utilities-${{ inputs.flavor }} ]; then
+          # NOTE: --branch master is required: the repository default HEAD
+          # points at a stale feature branch (kazakov/merge-dirs).
+          git clone --depth 1 --branch master https://github.com/KDE/krita-ci-utilities.git /ci/ci-utilities-${{ inputs.flavor }}
+          git -C /ci/ci-utilities-${{ inputs.flavor }} apply "$GITHUB_ACTION_PATH/../../../kdm/ci-utilities.patch"
+        fi
+
+    - name: Apply dependency patch
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        FLAVOR: ${{ inputs.flavor }}
+        DEPS_DIR: /ci/deps-${{ inputs.flavor }}
+      run: |
+        set -u
+        if [ "$FLAVOR" = qt6 ]; then
+          patch_file="$GITHUB_ACTION_PATH/../../../kdm/qt6/krita-deps-management.patch"
+        else
+          patch_file="$GITHUB_ACTION_PATH/../../../kdm/master/krita-deps-management.patch"
+        fi
+        if [ -f "/ci/state-$FLAVOR/COMPLETE" ]; then
+          echo "## Already complete, skipping patch checks"
+          exit 0
+        fi
+        if ! git -C "$DEPS_DIR" apply --check "$patch_file"; then
+          echo "::error::$(basename "$patch_file") no longer applies to ${{ inputs.deps-branch }}"
+          if ! gh issue list --label patch-drift --state open --search "deps $FLAVOR in:title" --json number | grep -q '"number"'; then
+            gh issue create --label patch-drift \
+              --title "deps patch drift ($FLAVOR) on ${{ inputs.deps-branch }}" \
+              --body "The patch \`$(basename "$patch_file")\` no longer applies to \`${{ inputs.deps-repo }}@${{ inputs.deps-branch }}\` (run ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})." || true
+          fi
+          exit 1
+        fi
+        git -C "$DEPS_DIR" apply "$patch_file"
+
+    - name: Build dependency stack
+      id: build
+      shell: bash
+      run: |
+        set -u
+        if [ -f "/ci/state-${{ inputs.flavor }}/COMPLETE" ]; then
+          echo "rc=0" >> "$GITHUB_OUTPUT"
+          echo "## Already complete"
+          exit 0
+        fi
+        rc=0
+        KRITACI_DEPS_DIR=/ci/deps-${{ inputs.flavor }} \
+        KRITACI_CI_UTIL_DIR=/ci/ci-utilities-${{ inputs.flavor }} \
+          bash "$GITHUB_ACTION_PATH/../../build-deps-resumable.sh" '${{ inputs.flavor }}' '${{ inputs.budget }}' || rc=$?
+        echo "rc=$rc" >> "$GITHUB_OUTPUT"
+        if [ $rc -eq 75 ]; then
+          echo "::notice::Dependency budget exhausted, continuing in the next job"
+          exit 0
+        fi
+        exit $rc
+
+    - name: Save checkpoint
+      if: steps.build.outputs.rc != '1'
+      uses: actions/cache/save@v4
+      with:
+        path: |
+          /ci/install-${{ inputs.flavor }}
+          /ci/state-${{ inputs.flavor }}
+          /ci/downloads-${{ inputs.flavor }}
+          /ci/cache-${{ inputs.flavor }}
+        key: deps-${{ inputs.flavor }}-${{ inputs.deps-sha }}-${{ inputs.patch-hash }}-ckpt-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.attempt }}

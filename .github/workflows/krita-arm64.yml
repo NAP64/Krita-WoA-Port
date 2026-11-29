@@ -1,0 +1,300 @@
+name: Krita arm64 Linux AppImage
+
+# Builds the latest stable Krita (Qt6 and Qt5 flavours) for Linux arm64
+# against freshly built krita-deps-management stacks, runs the ctest suite
+# and publishes the AppImages as a GitHub Release.
+#
+# GitHub-hosted jobs are limited to 6 hours, so both the dependency stack
+# and Krita itself are built as chains of checkpointed jobs sharing one
+# Actions cache (see linux-arm64/ci/build-deps-resumable.sh).
+
+on:
+  schedule:
+    - cron: '30 5 * * *'
+  workflow_dispatch:
+    inputs:
+      krita_version:
+        description: 'Krita version to build (empty = latest stable tag)'
+        required: false
+        type: string
+      force:
+        description: 'Rebuild even if a release already exists'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: krita-arm64
+  cancel-in-progress: false
+
+env:
+  KRITA_UPSTREAM: https://invent.kde.org/graphics/krita.git
+  DEPS_UPSTREAM: https://invent.kde.org/graphics/krita-deps-management.git
+  BUILD_IMAGE: ghcr.io/${{ github.repository_owner }}/krita-arm64-build:22.04
+
+jobs:
+  detect:
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      version: ${{ steps.version.outputs.version }}
+      qt5_version: ${{ steps.version.outputs.qt5_version }}
+      qt6_deps_sha: ${{ steps.shas.outputs.qt6 }}
+      qt5_deps_sha: ${{ steps.shas.outputs.qt5 }}
+      patch_hash: ${{ steps.shas.outputs.patch_hash }}
+      skip: ${{ steps.release-check.outputs.skip }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve latest stable Krita tag
+        id: version
+        env:
+          INPUT_VERSION: ${{ inputs.krita_version }}
+        run: |
+          set -u
+          if [ -n "${INPUT_VERSION:-}" ]; then
+            tag="v$INPUT_VERSION"
+          else
+            tag=$(git ls-remote --tags --refs "$KRITA_UPSTREAM" \
+              | awk -F/ '{print $NF}' \
+              | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$' \
+              | sort -V | tail -1)
+          fi
+          version="${tag#v}"
+          # The same source tag builds Krita 6.x (Qt6) and 5.3.x (Qt5).
+          qt5_version="5.3.${version#*.*.}"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "qt5_version=$qt5_version" >> "$GITHUB_OUTPUT"
+          echo "## Krita $tag -> Qt6: $version, Qt5: $qt5_version"
+
+      - name: Resolve dependency branch heads and patch hash
+        id: shas
+        run: |
+          set -u
+          echo "qt6=$(git ls-remote "$DEPS_UPSTREAM" refs/heads/transition.now/qt6 | cut -f1)" >> "$GITHUB_OUTPUT"
+          echo "qt5=$(git ls-remote "$DEPS_UPSTREAM" refs/heads/master | cut -f1)" >> "$GITHUB_OUTPUT"
+          echo "patch_hash=$(find krita.patch ci docker kdm -name '*.patch' -o -name '*.sh' -o -name '*.py' -o -name '*.yml' | sort | xargs sha256sum | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+
+      - name: Skip when the release already exists
+        id: release-check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE: ${{ inputs.force }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if [ "${FORCE:-false}" = "true" ]; then
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          elif gh release view "v${VERSION}-arm64" >/dev/null 2>&1; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "## Release v${VERSION}-arm64 already exists, nothing to do"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  # ---- dependency stacks (resumable chains) -------------------------------
+  deps-1:
+    needs: detect
+    if: needs.detect.outputs.skip == 'false'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 355
+    container:
+      image: ghcr.io/${{ github.repository_owner }}/krita-arm64-build:22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        flavor: [qt6, qt5]
+    name: deps ${{ matrix.flavor }} (1/4)
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./ci/actions/deps-step
+        with:
+          flavor: ${{ matrix.flavor }}
+          attempt: '1'
+          deps-repo: ${{ env.DEPS_UPSTREAM }}
+          deps-branch: ${{ matrix.flavor == 'qt6' && 'transition.now/qt6' || 'master' }}
+          deps-sha: ${{ matrix.flavor == 'qt6' && needs.detect.outputs.qt6_deps_sha || needs.detect.outputs.qt5_deps_sha }}
+          patch-hash: ${{ needs.detect.outputs.patch_hash }}
+
+  deps-2:
+    needs: [detect, deps-1]
+    if: always() && !cancelled() && needs.detect.outputs.skip == 'false' && needs.deps-1.result == 'success'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 355
+    container:
+      image: ghcr.io/${{ github.repository_owner }}/krita-arm64-build:22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        flavor: [qt6, qt5]
+    name: deps ${{ matrix.flavor }} (2/4)
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./ci/actions/deps-step
+        with:
+          flavor: ${{ matrix.flavor }}
+          attempt: '2'
+          deps-repo: ${{ env.DEPS_UPSTREAM }}
+          deps-branch: ${{ matrix.flavor == 'qt6' && 'transition.now/qt6' || 'master' }}
+          deps-sha: ${{ matrix.flavor == 'qt6' && needs.detect.outputs.qt6_deps_sha || needs.detect.outputs.qt5_deps_sha }}
+          patch-hash: ${{ needs.detect.outputs.patch_hash }}
+
+  deps-3:
+    needs: [detect, deps-2]
+    if: always() && !cancelled() && needs.detect.outputs.skip == 'false' && needs.deps-2.result == 'success'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 355
+    container:
+      image: ghcr.io/${{ github.repository_owner }}/krita-arm64-build:22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        flavor: [qt6, qt5]
+    name: deps ${{ matrix.flavor }} (3/4)
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./ci/actions/deps-step
+        with:
+          flavor: ${{ matrix.flavor }}
+          attempt: '3'
+          deps-repo: ${{ env.DEPS_UPSTREAM }}
+          deps-branch: ${{ matrix.flavor == 'qt6' && 'transition.now/qt6' || 'master' }}
+          deps-sha: ${{ matrix.flavor == 'qt6' && needs.detect.outputs.qt6_deps_sha || needs.detect.outputs.qt5_deps_sha }}
+          patch-hash: ${{ needs.detect.outputs.patch_hash }}
+
+  deps-4:
+    needs: [detect, deps-3]
+    if: always() && !cancelled() && needs.detect.outputs.skip == 'false' && needs.deps-3.result == 'success'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 355
+    container:
+      image: ghcr.io/${{ github.repository_owner }}/krita-arm64-build:22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        flavor: [qt6, qt5]
+    name: deps ${{ matrix.flavor }} (4/4)
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./ci/actions/deps-step
+        with:
+          flavor: ${{ matrix.flavor }}
+          attempt: '4'
+          deps-repo: ${{ env.DEPS_UPSTREAM }}
+          deps-branch: ${{ matrix.flavor == 'qt6' && 'transition.now/qt6' || 'master' }}
+          deps-sha: ${{ matrix.flavor == 'qt6' && needs.detect.outputs.qt6_deps_sha || needs.detect.outputs.qt5_deps_sha }}
+          patch-hash: ${{ needs.detect.outputs.patch_hash }}
+
+  # ---- Krita itself (resumable chain) --------------------------------------
+  krita-1:
+    needs: [detect, deps-4]
+    if: needs.detect.outputs.skip == 'false'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 355
+    container:
+      image: ghcr.io/${{ github.repository_owner }}/krita-arm64-build:22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        flavor: [qt6, qt5]
+    name: krita ${{ matrix.flavor }} (1/3)
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./ci/actions/krita-step
+        with:
+          flavor: ${{ matrix.flavor }}
+          attempt: '1'
+          krita-repo: ${{ env.KRITA_UPSTREAM }}
+          tag: ${{ needs.detect.outputs.tag }}
+          version: ${{ matrix.flavor == 'qt6' && needs.detect.outputs.version || needs.detect.outputs.qt5_version }}
+          deps-sha: ${{ matrix.flavor == 'qt6' && needs.detect.outputs.qt6_deps_sha || needs.detect.outputs.qt5_deps_sha }}
+          patch-hash: ${{ needs.detect.outputs.patch_hash }}
+
+  krita-2:
+    needs: [detect, krita-1]
+    if: always() && !cancelled() && needs.detect.outputs.skip == 'false' && needs.krita-1.result == 'success'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 355
+    container:
+      image: ghcr.io/${{ github.repository_owner }}/krita-arm64-build:22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        flavor: [qt6, qt5]
+    name: krita ${{ matrix.flavor }} (2/3)
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./ci/actions/krita-step
+        with:
+          flavor: ${{ matrix.flavor }}
+          attempt: '2'
+          krita-repo: ${{ env.KRITA_UPSTREAM }}
+          tag: ${{ needs.detect.outputs.tag }}
+          version: ${{ matrix.flavor == 'qt6' && needs.detect.outputs.version || needs.detect.outputs.qt5_version }}
+          deps-sha: ${{ matrix.flavor == 'qt6' && needs.detect.outputs.qt6_deps_sha || needs.detect.outputs.qt5_deps_sha }}
+          patch-hash: ${{ needs.detect.outputs.patch_hash }}
+
+  krita-3:
+    needs: [detect, krita-2]
+    if: always() && !cancelled() && needs.detect.outputs.skip == 'false' && needs.krita-2.result == 'success'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 355
+    container:
+      image: ghcr.io/${{ github.repository_owner }}/krita-arm64-build:22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        flavor: [qt6, qt5]
+    name: krita ${{ matrix.flavor }} (3/3)
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./ci/actions/krita-step
+        with:
+          flavor: ${{ matrix.flavor }}
+          attempt: '3'
+          krita-repo: ${{ env.KRITA_UPSTREAM }}
+          tag: ${{ needs.detect.outputs.tag }}
+          version: ${{ matrix.flavor == 'qt6' && needs.detect.outputs.version || needs.detect.outputs.qt5_version }}
+          deps-sha: ${{ matrix.flavor == 'qt6' && needs.detect.outputs.qt6_deps_sha || needs.detect.outputs.qt5_deps_sha }}
+          patch-hash: ${{ needs.detect.outputs.patch_hash }}
+
+  release:
+    needs: [detect, krita-3]
+    if: needs.detect.outputs.skip == 'false'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download AppImages
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.detect.outputs.version }}
+          QT5_VERSION: ${{ needs.detect.outputs.qt5_version }}
+          TAG: ${{ needs.detect.outputs.tag }}
+        run: |
+          set -u
+          notes="Automated arm64 Linux AppImage build of Krita \`$TAG\` (Qt6: $VERSION, Qt5: $QT5_VERSION), built with Clang/LLVM 22 against the krita-deps-management stack. ctest results are attached as JUnit XML."
+          mkdir -p out
+          for d in artifacts/krita-qt6-*; do
+            cp "$d"/krita-*-aarch64.AppImage "$d"/krita-*-aarch64.AppImage.zsync out/ 2>/dev/null
+            [ -f "$d/ctest.xml" ] && cp "$d/ctest.xml" out/ctest-qt6.xml
+            [ -f "$d/ctest.log" ] && cp "$d/ctest.log" out/ctest-qt6.log
+          done
+          for d in artifacts/krita-qt5-*; do
+            cp "$d"/krita-*-aarch64.AppImage "$d"/krita-*-aarch64.AppImage.zsync out/ 2>/dev/null
+            [ -f "$d/ctest.xml" ] && cp "$d/ctest.xml" out/ctest-qt5.xml
+            [ -f "$d/ctest.log" ] && cp "$d/ctest.log" out/ctest-qt5.log
+          done
+          gh release create "v${VERSION}-arm64" \
+            --title "Krita $VERSION / $QT5_VERSION arm64 Linux" \
+            --notes "$notes" \
+            out/*

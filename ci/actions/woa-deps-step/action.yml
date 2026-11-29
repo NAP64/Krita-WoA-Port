@@ -1,0 +1,155 @@
+name: 'WoA dependency stack step'
+description: >
+  One resumable slice of the krita-deps-management Windows/Qt5 build on a
+  windows-11-arm runner.  Mirrors the manual README procedure: llvm-mingw
+  toolchain, patched OpenSSL into the shared prefix, setup-env.py PythonEnv,
+  then the checkpointed seed build.
+inputs:
+  attempt:
+    description: 'position in the job chain (used only for cache keys)'
+    required: true
+  deps-repo:
+    description: 'krita-deps-management git URL'
+    required: true
+  deps-branch:
+    description: 'krita-deps-management branch (master)'
+    required: true
+  deps-sha:
+    description: 'branch head sha, part of the cache key'
+    required: true
+  patch-hash:
+    description: 'hash of the patches, part of the cache key'
+    required: true
+  llvm-mingw-url:
+    description: 'llvm-mingw release zip (x86_64 host works on WoA via emulation)'
+    required: true
+  budget:
+    description: 'wall-clock budget in seconds for this slice'
+    default: '16200'
+    required: false
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+
+    - name: Restore checkpoint
+      uses: actions/cache/restore@v4
+      with:
+        path: |
+          D:/ci/install-win
+          D:/ci/state-win
+          D:/ci/downloads-win
+          D:/ci/cache-win
+          D:/ci/tools
+          D:/ci/PythonEnv
+        key: deps-win-${{ inputs.deps-sha }}-${{ inputs.patch-hash }}-ckpt-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.attempt }}
+        restore-keys: |
+          deps-win-${{ inputs.deps-sha }}-${{ inputs.patch-hash }}-
+
+    - name: Prepare toolchain and sources
+      shell: pwsh
+      env:
+        GH_TOKEN: ${{ github.token }}
+        LLVM_MINGW_URL: ${{ inputs.llvm-mingw-url }}
+        DEPS_REPO: ${{ inputs.deps-repo }}
+        DEPS_BRANCH: ${{ inputs.deps-branch }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        New-Item -ItemType Directory -Force -Path D:\ci\tools | Out-Null
+
+        # --- llvm-mingw (not preinstalled on windows-11-arm) ------------------
+        if (-not (Test-Path D:\ci\tools\llvm-mingw)) {
+          $zip = 'D:\ci\tools\llvm-mingw.zip'
+          Invoke-WebRequest -Uri $env:LLVM_MINGW_URL -OutFile $zip
+          Expand-Archive -Path $zip -DestinationPath D:\ci\tools\llvm-mingw-tmp -Force
+          (Get-ChildItem D:\ci\tools\llvm-mingw-tmp -Directory | Select-Object -First 1).FullName |
+            ForEach-Object { Move-Item $_ D:\ci\tools\llvm-mingw }
+          Remove-Item -Recurse -Force D:\ci\tools\llvm-mingw-tmp -ErrorAction SilentlyContinue
+        }
+
+        # --- krita-deps-management --------------------------------------------
+        if (-not (Test-Path D:\ci\deps-win)) {
+          git clone --depth 1 --branch $env:DEPS_BRANCH $env:DEPS_REPO D:\ci\deps-win
+          Set-Location D:\ci\deps-win
+          git apply --check "$env:GITHUB_WORKSPACE\kdm\master\krita-deps-management.patch"
+          if ($LASTEXITCODE -ne 0) {
+            gh issue create --label patch-drift --title "deps patch drift (win) on $env:DEPS_BRANCH" `
+              --body "krita-deps-management.patch no longer applies to $env:DEPS_REPO@$env:DEPS_BRANCH (run $env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID)." `
+              --error-exit-code 0 -R $env:GITHUB_REPOSITORY
+            exit 1
+          }
+          git apply "$env:GITHUB_WORKSPACE\kdm\master\krita-deps-management.patch"
+          git config --local core.autocrlf input
+          git apply "$env:GITHUB_WORKSPACE\kdm\master\pyqt-builder.patch.lf"
+        }
+
+        # --- krita-ci-utilities -------------------------------------------------
+        if (-not (Test-Path D:\ci\ci-utilities-win)) {
+          git clone --depth 1 --branch master https://github.com/KDE/krita-ci-utilities.git D:\ci\ci-utilities-win
+          git -C D:\ci\ci-utilities-win apply "$env:GITHUB_WORKSPACE\kdm\ci-utilities.patch"
+        }
+
+    - name: Build OpenSSL (once, into the shared prefix)
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        if (Test-Path D:\ci\install-win\include\openssl\ssl.h) { exit 0 }
+        # MSVC ARM64 build of OpenSSL 1.1.1w with openssl.patch, per README.
+        if (-not (Test-Path D:\ci\src-openssl)) {
+          $tgz = 'D:\ci\openssl-1.1.1w.tar.gz'
+          Invoke-WebRequest -Uri https://www.openssl.org/source/openssl-1.1.1w.tar.gz -OutFile $tgz
+          New-Item -ItemType Directory -Force -Path D:\ci\src-openssl | Out-Null
+          tar xzf $tgz -C D:\ci\src-openssl --strip-components=1
+          Set-Location D:\ci\src-openssl
+          git init -q .; git apply "$env:GITHUB_WORKSPACE\openssl.patch"
+        }
+        $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+        $vs = & $vswhere -latest -property installationPath
+        Set-Location D:\ci\src-openssl
+        cmd /c "`"$vs\VC\Auxiliary\Build\VsDevCmd.bat`" -arch=amd64_arm64 -host_arch=x64 && perl Configure VC-WIN64-ARM --prefix=D:\ci\install-win --openssldir=D:\ci\install-win\ssl && nmake && nmake install"
+        if ($LASTEXITCODE -ne 0) { exit 1 }
+        # llvm-mingw links against import libraries named *.dll.a (README step 4)
+        Get-ChildItem D:\ci\install-win\lib\*.lib | ForEach-Object {
+          Copy-Item $_.FullName ($_.FullName -replace '\.lib$', '.dll.a')
+        }
+
+    - name: Build dependency stack
+      shell: pwsh
+      run: |
+        $env:KRITACI_DEPS_DIR = 'D:\ci\deps-win'
+        $env:KRITACI_CI_UTIL_DIR = 'D:\ci\ci-utilities-win'
+        $env:KRITACI_BASE = 'D:\ci'
+        # PATH additions per README step 2 (llvm-mingw + ninja + ccache)
+        $lm = 'D:\ci\tools\llvm-mingw'
+        $env:PATH = "$lm\bin;$lm\aarch64-w64-mingw32\bin;$env:PATH"
+        $env:LLVM_INSTALL_DIR = $lm
+        # Create the CI PythonEnv once (setup-env.py from the deps checkout)
+        if (-not (Test-Path D:\ci\PythonEnv\Scripts\base-env.bat)) {
+          Set-Location D:\ci
+          python "$env:KRITACI_DEPS_DIR\tools\setup-env.py" -d -v PythonEnv `
+            -p "$lm\bin" -p "$lm\aarch64-w64-mingw32\bin"
+        }
+        # Import the environment produced by base-env.bat
+        $envDump = cmd /c "call D:\ci\PythonEnv\Scripts\base-env.bat >nul 2>&1 && set"
+        foreach ($line in $envDump) {
+          if ($line -match '^(.*?)=(.*)$') { Set-Item -Force -Path "Env:$($matches[1])" -Value $matches[2] }
+        }
+        & $env:GITHUB_WORKSPACE\ci\build-deps-resumable.ps1 -Budget ${{ inputs.budget }}
+        $rc = $LASTEXITCODE
+        if ($rc -eq 75) { Write-Host '::notice::Dependency budget exhausted, continuing in the next job'; exit 0 }
+        exit $rc
+
+    - name: Save checkpoint
+      uses: actions/cache/save@v4
+      with:
+        path: |
+          D:/ci/install-win
+          D:/ci/state-win
+          D:/ci/downloads-win
+          D:/ci/cache-win
+          D:/ci/tools
+          D:/ci/PythonEnv
+        key: deps-win-${{ inputs.deps-sha }}-${{ inputs.patch-hash }}-ckpt-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.attempt }}

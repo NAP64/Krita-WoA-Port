@@ -1,0 +1,6 @@
+# windows-11-arm is an official GitHub-hosted runner label (GA since 2025);
+# the bundled actionlint label list predates it.
+self-hosted-runner:
+  labels:
+    - windows-11-arm
+    - windows-11-vs2026-arm
