@@ -34,7 +34,6 @@ concurrency:
 env:
   KRITA_UPSTREAM: https://invent.kde.org/graphics/krita.git
   DEPS_UPSTREAM: https://invent.kde.org/graphics/krita-deps-management.git
-  BUILD_IMAGE: ghcr.io/${{ github.repository_owner }}/krita-arm64-build:22.04
 
 jobs:
   detect:
@@ -49,6 +48,10 @@ jobs:
       skip: ${{ steps.release-check.outputs.skip }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Lowercase owner
+        shell: bash
+        run: echo "OWNER_LC=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_ENV"
 
       - name: Resolve latest stable Krita tag
         id: version
@@ -103,7 +106,7 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 355
     container:
-      image: ghcr.io/${{ github.repository_owner }}/krita-arm64-build:22.04
+      image: ghcr.io/${{ env.OWNER_LC }}/krita-arm64-build:22.04
     strategy:
       fail-fast: false
       matrix:
@@ -126,7 +129,7 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 355
     container:
-      image: ghcr.io/${{ github.repository_owner }}/krita-arm64-build:22.04
+      image: ghcr.io/${{ env.OWNER_LC }}/krita-arm64-build:22.04
     strategy:
       fail-fast: false
       matrix:
@@ -149,7 +152,7 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 355
     container:
-      image: ghcr.io/${{ github.repository_owner }}/krita-arm64-build:22.04
+      image: ghcr.io/${{ env.OWNER_LC }}/krita-arm64-build:22.04
     strategy:
       fail-fast: false
       matrix:
@@ -172,7 +175,7 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 355
     container:
-      image: ghcr.io/${{ github.repository_owner }}/krita-arm64-build:22.04
+      image: ghcr.io/${{ env.OWNER_LC }}/krita-arm64-build:22.04
     strategy:
       fail-fast: false
       matrix:
@@ -196,7 +199,7 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 355
     container:
-      image: ghcr.io/${{ github.repository_owner }}/krita-arm64-build:22.04
+      image: ghcr.io/${{ env.OWNER_LC }}/krita-arm64-build:22.04
     strategy:
       fail-fast: false
       matrix:
@@ -220,7 +223,7 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 355
     container:
-      image: ghcr.io/${{ github.repository_owner }}/krita-arm64-build:22.04
+      image: ghcr.io/${{ env.OWNER_LC }}/krita-arm64-build:22.04
     strategy:
       fail-fast: false
       matrix:
@@ -244,7 +247,7 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 355
     container:
-      image: ghcr.io/${{ github.repository_owner }}/krita-arm64-build:22.04
+      image: ghcr.io/${{ env.OWNER_LC }}/krita-arm64-build:22.04
     strategy:
       fail-fast: false
       matrix:

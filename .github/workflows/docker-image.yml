@@ -29,11 +29,15 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Lowercase owner
+        shell: bash
+        run: echo "OWNER_LC=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_ENV"
+
       - name: Build and push
         uses: docker/build-push-action@v6
         with:
           context: docker
           push: true
           tags: |
-            ghcr.io/${{ github.repository_owner }}/krita-arm64-build:22.04
-            ghcr.io/${{ github.repository_owner }}/krita-arm64-build:latest
+            ghcr.io/${{ env.OWNER_LC }}/krita-arm64-build:22.04
+            ghcr.io/${{ env.OWNER_LC }}/krita-arm64-build:latest
