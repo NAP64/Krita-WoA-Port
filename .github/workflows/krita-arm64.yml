@@ -6,7 +6,7 @@ name: Krita arm64 Linux AppImage
 #
 # GitHub-hosted jobs are limited to 6 hours, so both the dependency stack
 # and Krita itself are built as chains of checkpointed jobs sharing one
-# Actions cache (see linux-arm64/ci/build-deps-resumable.sh).
+# Actions cache (see ci/build-deps-resumable.sh).
 
 on:
   schedule:

@@ -260,7 +260,7 @@ index 6999208..f03d25b 100644
  elseif(WIN32)
 +    if (KRITA_WINDOWS_ARM64)
 +        set(PYTHON_EMBED_DOWNLOAD_ARGS
-+            URL https://www.python.org/ftp/python/3.13.16/python-3.13.16-embed-arm64.zip)
++            URL https://www.python.org/ftp/python/3.13.17/python-3.13.17-embed-arm64.zip)
 +    else()
 +        set(PYTHON_EMBED_DOWNLOAD_ARGS
 +            URL https://www.python.org/ftp/python/3.13.5/python-3.13.5-embed-amd64.zip
@@ -329,6 +329,65 @@ index 20c4e0a..5f6c4ce 100644
  if (NOT WIN32)
      message (FATAL_ERROR "ext_strawberryperl in supported on Windows only")
  endif()
+diff --git a/ext_vpx/0000-windows-python-workaround.patch b/ext_vpx/0000-windows-python-workaround.patch
+new file mode 100644
+index 0000000..8685a4d
+--- /dev/null
++++ b/ext_vpx/0000-windows-python-workaround.patch
+@@ -0,0 +1,52 @@
++diff --git a/meson.build b/meson.build
++index 3a023f00b..1f1e53c86 100644
++--- a/meson.build
+++++ b/meson.build
++@@ -1672,14 +1672,14 @@ if asm_conversion_exe.found()
++ 	stdinout_wrapper_exe = find_program('meson/stdinout_wrapper.py', required: true)
++ 	asm_transformer = generator(
++ 		stdinout_wrapper_exe,
++-		arguments: ['--input', '@INPUT@', '--output', '@OUTPUT@', asm_conversion_exe.full_path()] + asm_conversion_cmd,
+++		arguments: ['--input', '@INPUT@', '--output', '@OUTPUT@', 'python', asm_conversion_exe.full_path()] + asm_conversion_cmd,
++ 		output: '@0@@1@'.format('@BASENAME@', as_sfx)
++ 	)
++ endif
++ 
++ if features.get('x86', false) or features.get('x86_64', false)
++ 	config_asm = configure_file(
++-		command: [config_asm_generator, '@INPUT@', '@OUTPUT@', '--format=yasm'],
+++		command: ['python', config_asm_generator, '@INPUT@', '@OUTPUT@', '--format=yasm'],
++ 		input: vpx_config_h,
++ 		output: 'vpx_config.asm',
++ 	)
++@@ -1696,19 +1696,19 @@ if features.get('x86', false) or features.get('x86_64', false)
++ 	)
++ elif asm_conversion_exe.found()
++ 	ads_config_asm = configure_file(
++-		command: [config_asm_generator, '@INPUT@', '@OUTPUT@'],
+++		command: ['python', config_asm_generator, '@INPUT@', '@OUTPUT@'],
++ 		input: vpx_config_h,
++ 		output: 'vpx_config.adstmp',
++ 	)
++ 	config_asm = configure_file(
++-		command: [stdinout_wrapper_exe, '--input', '@INPUT@', '--output', '@OUTPUT@', asm_conversion_exe.full_path()] + asm_conversion_cmd,
+++		command: [stdinout_wrapper_exe, '--input', '@INPUT@', '--output', '@OUTPUT@', 'python', asm_conversion_exe.full_path()] + asm_conversion_cmd,
++ 		input: ads_config_asm,
++ 		output: 'vpx_config.asm',
++ 	)
++ 	asm_compiler = disabler()
++ else
++ 	config_asm = configure_file(
++-		command: [config_asm_generator, '@INPUT@', '@OUTPUT@'],
+++		command: ['python', config_asm_generator, '@INPUT@', '@OUTPUT@'],
++ 		input: vpx_config_h,
++ 		output: 'vpx_config.asm',
++ 	)
++@@ -1781,6 +1781,7 @@ endforeach
++ gen_def_exe = find_program('meson/gen_def.py', required: true)
++ 
++ gen_def_cmd = [
+++	'python',
++ 	gen_def_exe,
++ 	'--name=vpx',
++ 	'--out=@OUTPUT@'
+\ No newline at end of file
 diff --git a/ext_vpx/CMakeLists.txt b/ext_vpx/CMakeLists.txt
 index cac813a..7a3f05c 100644
 --- a/ext_vpx/CMakeLists.txt

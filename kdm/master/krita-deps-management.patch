@@ -262,7 +262,7 @@ index 6999208..f03d25b 100644
  elseif(WIN32)
 +    if (KRITA_WINDOWS_ARM64)
 +        set(PYTHON_EMBED_DOWNLOAD_ARGS
-+            URL https://www.python.org/ftp/python/3.13.18/python-3.13.18-embed-arm64.zip)
++            URL https://www.python.org/ftp/python/3.13.17/python-3.13.17-embed-arm64.zip)
 +    else()
 +        set(PYTHON_EMBED_DOWNLOAD_ARGS
 +            URL https://www.python.org/ftp/python/3.13.5/python-3.13.5-embed-amd64.zip
