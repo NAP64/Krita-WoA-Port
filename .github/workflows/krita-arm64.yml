@@ -26,6 +26,7 @@ on:
 permissions:
   contents: read
   issues: write
+  packages: read
 
 concurrency:
   group: krita-arm64
@@ -46,6 +47,7 @@ jobs:
       qt5_deps_sha: ${{ steps.shas.outputs.qt5 }}
       patch_hash: ${{ steps.shas.outputs.patch_hash }}
       skip: ${{ steps.release-check.outputs.skip }}
+      owner_lc: ${{ steps.owner-lc.outputs.owner_lc }}
     steps:
       - uses: actions/checkout@v4
 
@@ -107,7 +109,7 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 355
     container:
-      image: ghcr.io/${{ needs.detect.steps.owner-lc.outputs.owner_lc }}/krita-arm64-build:22.04
+      image: ghcr.io/${{ needs.detect.outputs.owner_lc }}/krita-arm64-build:22.04
     strategy:
       fail-fast: false
       matrix:
@@ -130,7 +132,7 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 355
     container:
-      image: ghcr.io/${{ needs.detect.steps.owner-lc.outputs.owner_lc }}/krita-arm64-build:22.04
+      image: ghcr.io/${{ needs.detect.outputs.owner_lc }}/krita-arm64-build:22.04
     strategy:
       fail-fast: false
       matrix:
@@ -153,7 +155,7 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 355
     container:
-      image: ghcr.io/${{ needs.detect.steps.owner-lc.outputs.owner_lc }}/krita-arm64-build:22.04
+      image: ghcr.io/${{ needs.detect.outputs.owner_lc }}/krita-arm64-build:22.04
     strategy:
       fail-fast: false
       matrix:
@@ -176,7 +178,7 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 355
     container:
-      image: ghcr.io/${{ needs.detect.steps.owner-lc.outputs.owner_lc }}/krita-arm64-build:22.04
+      image: ghcr.io/${{ needs.detect.outputs.owner_lc }}/krita-arm64-build:22.04
     strategy:
       fail-fast: false
       matrix:
@@ -200,7 +202,7 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 355
     container:
-      image: ghcr.io/${{ needs.detect.steps.owner-lc.outputs.owner_lc }}/krita-arm64-build:22.04
+      image: ghcr.io/${{ needs.detect.outputs.owner_lc }}/krita-arm64-build:22.04
     strategy:
       fail-fast: false
       matrix:
@@ -224,7 +226,7 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 355
     container:
-      image: ghcr.io/${{ needs.detect.steps.owner-lc.outputs.owner_lc }}/krita-arm64-build:22.04
+      image: ghcr.io/${{ needs.detect.outputs.owner_lc }}/krita-arm64-build:22.04
     strategy:
       fail-fast: false
       matrix:
@@ -248,7 +250,7 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 355
     container:
-      image: ghcr.io/${{ needs.detect.steps.owner-lc.outputs.owner_lc }}/krita-arm64-build:22.04
+      image: ghcr.io/${{ needs.detect.outputs.owner_lc }}/krita-arm64-build:22.04
     strategy:
       fail-fast: false
       matrix:
