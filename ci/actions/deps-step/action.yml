@@ -61,22 +61,27 @@ runs:
           # The cache key uses the branch head resolved by detect; pin the
           # actual checkout to that SHA so a moving branch cannot mix code
           # with an install tree built from a different revision.
-          if ! git -C /ci/deps-${{ inputs.flavor }} fetch --depth 1 origin '${{ inputs.deps-sha }}'; then
-            # Slow fallback for servers that reject fetching a reachable SHA.
-            git -C /ci/deps-${{ inputs.flavor }} fetch --unshallow origin '${{ inputs.deps-branch }}'
+          actual=$(git -C /ci/deps-${{ inputs.flavor }} rev-parse HEAD)
+          if [ "$actual" != '${{ inputs.deps-sha }}' ]; then
+            if ! git -C /ci/deps-${{ inputs.flavor }} fetch --depth 1 origin '${{ inputs.deps-sha }}'; then
+              echo "::error::branch moved and the server cannot fetch ${{ inputs.deps-sha }}; refusing to build a different revision"
+              exit 1
+            fi
+            git -C /ci/deps-${{ inputs.flavor }} checkout --detach '${{ inputs.deps-sha }}'
           fi
-          git -C /ci/deps-${{ inputs.flavor }} checkout --detach '${{ inputs.deps-sha }}'
         fi
         if [ ! -d /ci/ci-utilities-${{ inputs.flavor }} ]; then
           # NOTE: --branch master is required: the repository default HEAD
           # points at a stale feature branch (kazakov/merge-dirs).
           git clone --depth 1 --branch master https://github.com/KDE/krita-ci-utilities.git /ci/ci-utilities-${{ inputs.flavor }}
-          if ! git -C /ci/ci-utilities-${{ inputs.flavor }} fetch --depth 1 origin '${{ inputs.ciutil-sha }}'; then
-            # Some servers do not allow fetching an arbitrary reachable SHA;
-            # fall back to the full branch history (only on this slow path).
-            git -C /ci/ci-utilities-${{ inputs.flavor }} fetch --unshallow origin master
+          actual=$(git -C /ci/ci-utilities-${{ inputs.flavor }} rev-parse HEAD)
+          if [ "$actual" != '${{ inputs.ciutil-sha }}' ]; then
+            if ! git -C /ci/ci-utilities-${{ inputs.flavor }} fetch --depth 1 origin '${{ inputs.ciutil-sha }}'; then
+              echo "::error::krita-ci-utilities moved and the server cannot fetch ${{ inputs.ciutil-sha }}"
+              exit 1
+            fi
+            git -C /ci/ci-utilities-${{ inputs.flavor }} checkout --detach '${{ inputs.ciutil-sha }}'
           fi
-          git -C /ci/ci-utilities-${{ inputs.flavor }} checkout --detach '${{ inputs.ciutil-sha }}'
           git -C /ci/ci-utilities-${{ inputs.flavor }} apply "$GITHUB_ACTION_PATH/../../../kdm/ci-utilities.patch"
         fi
 

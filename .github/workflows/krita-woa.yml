@@ -70,6 +70,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Ensure patch-drift label exists
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh label create patch-drift --color FBCA04 --description "Upstream changed and a patch no longer applies" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || true
+
+      - name: Validate external download URLs
+        env:
+          LLVM_URL: ${{ env.LLVM_MINGW_URL }}
+          ICO_URL: ${{ env.KRITA_ICO_ZIP_URL }}
+        run: |
+          set -u
+          for name in LLVM ICO; do
+            if [ "$name" = LLVM ]; then url="$LLVM_URL"; else url="$ICO_URL"; fi
+            code=$(curl -sIL --max-time 60 -o /dev/null -w '%{http_code}' "$url" || true)
+            echo "$name: HTTP $code $url"
+            [ "$code" = "200" ] || { echo "::error::$name download URL returned HTTP $code: $url"; exit 1; }
+          done
+
       - name: Resolve latest stable Krita tag
         id: version
         env:

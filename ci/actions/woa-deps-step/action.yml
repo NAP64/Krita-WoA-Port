@@ -110,19 +110,18 @@ runs:
           # Pin the checkout to the SHA used in the cache key.  Without this,
           # a branch that moves between attempts mixes new sources with an
           # install tree built from the old revision.
-          git -C D:\ci\deps-win fetch --depth 1 origin $env:DEPS_SHA
-          if ($LASTEXITCODE -ne 0) {
-            # Slow fallback for servers that reject fetching a reachable SHA.
-            git -C D:\ci\deps-win fetch --unshallow origin $env:DEPS_BRANCH
+          $actual = (git -C D:\ci\deps-win rev-parse HEAD).Trim()
+          if ($actual -ne $env:DEPS_SHA) {
+            git -C D:\ci\deps-win fetch --depth 1 origin $env:DEPS_SHA
             if ($LASTEXITCODE -ne 0) {
-              Write-Host "::error::failed to fetch $env:DEPS_SHA"
+              Write-Host "::error::branch moved and the server cannot fetch $env:DEPS_SHA"
               exit 1
             }
-          }
-          git -C D:\ci\deps-win checkout --detach $env:DEPS_SHA
-          if ($LASTEXITCODE -ne 0) {
-            Write-Host "::error::failed to check out $env:DEPS_SHA"
-            exit 1
+            git -C D:\ci\deps-win checkout --detach $env:DEPS_SHA
+            if ($LASTEXITCODE -ne 0) {
+              Write-Host "::error::failed to check out $env:DEPS_SHA"
+              exit 1
+            }
           }
           Set-Location D:\ci\deps-win
           git apply --check "$env:GITHUB_WORKSPACE\kdm\master\krita-deps-management.patch"
@@ -151,19 +150,18 @@ runs:
             Write-Host '::error::failed to clone krita-ci-utilities'
             exit 1
           }
-          git -C D:\ci\ci-utilities-win fetch --depth 1 origin $env:CIUTIL_SHA
-          if ($LASTEXITCODE -ne 0) {
-            # Slow fallback for servers that reject fetching a reachable SHA.
-            git -C D:\ci\ci-utilities-win fetch --unshallow origin master
+          $actual = (git -C D:\ci\ci-utilities-win rev-parse HEAD).Trim()
+          if ($actual -ne $env:CIUTIL_SHA) {
+            git -C D:\ci\ci-utilities-win fetch --depth 1 origin $env:CIUTIL_SHA
             if ($LASTEXITCODE -ne 0) {
-              Write-Host "::error::failed to fetch $env:CIUTIL_SHA"
+              Write-Host "::error::krita-ci-utilities moved and the server cannot fetch $env:CIUTIL_SHA"
               exit 1
             }
-          }
-          git -C D:\ci\ci-utilities-win checkout --detach $env:CIUTIL_SHA
-          if ($LASTEXITCODE -ne 0) {
-            Write-Host "::error::failed to check out $env:CIUTIL_SHA"
-            exit 1
+            git -C D:\ci\ci-utilities-win checkout --detach $env:CIUTIL_SHA
+            if ($LASTEXITCODE -ne 0) {
+              Write-Host "::error::failed to check out $env:CIUTIL_SHA"
+              exit 1
+            }
           }
           git -C D:\ci\ci-utilities-win apply "$env:GITHUB_WORKSPACE\kdm\ci-utilities.patch"
           if ($LASTEXITCODE -ne 0) {
