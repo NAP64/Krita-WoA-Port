@@ -6,6 +6,7 @@ name: Build arm64 build container
 
 on:
   push:
+    branches: [main]
     paths:
       - docker/**
       - .github/workflows/docker-image.yml
@@ -37,6 +38,7 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: docker
+          platforms: linux/arm64
           push: true
           tags: |
             ghcr.io/${{ env.OWNER_LC }}/krita-arm64-build:22.04

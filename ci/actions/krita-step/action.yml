@@ -2,7 +2,8 @@ name: 'Krita build step'
 description: >
   One resumable slice of the Krita build: restore the finished dependency
   install plus the ccache checkpoint, compile within the time budget, and on
-  completion install, test and package the AppImage.
+  completion install and package the AppImage.  ctest runs afterwards as a
+  separate, non-blocking step so it cannot delay the package upload.
 inputs:
   flavor:
     description: 'qt6 or qt5'
@@ -22,8 +23,11 @@ inputs:
   deps-sha:
     description: 'krita-deps-management branch head sha (cache key)'
     required: true
+  deps-hash:
+    description: 'hash of the dependency build inputs (deps cache key)'
+    required: true
   patch-hash:
-    description: 'hash of the patches (cache key)'
+    description: 'hash of the Krita build inputs (Krita cache key)'
     required: true
   budget:
     description: 'wall-clock budget in seconds for compilation'
@@ -44,9 +48,9 @@ runs:
           /ci/install-${{ inputs.flavor }}
           /ci/state-${{ inputs.flavor }}
           /ci/downloads-${{ inputs.flavor }}
-        key: deps-${{ inputs.flavor }}-${{ inputs.deps-sha }}-${{ inputs.patch-hash }}-restore-${{ inputs.attempt }}
+        key: deps-${{ inputs.flavor }}-${{ inputs.deps-sha }}-${{ inputs.deps-hash }}-restore-${{ inputs.attempt }}
         restore-keys: |
-          deps-${{ inputs.flavor }}-${{ inputs.deps-sha }}-${{ inputs.patch-hash }}-
+          deps-${{ inputs.flavor }}-${{ inputs.deps-sha }}-${{ inputs.deps-hash }}-
 
     - name: Check dependency stack
       shell: bash
@@ -63,9 +67,10 @@ runs:
         path: |
           /ci/ccache-krita-${{ inputs.flavor }}
           /ci/state-krita-${{ inputs.flavor }}
-        key: krita-${{ inputs.flavor }}-${{ inputs.version }}-${{ inputs.patch-hash }}-ckpt-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.attempt }}
+          /ci/results-${{ inputs.flavor }}
+        key: krita-${{ inputs.flavor }}-${{ inputs.version }}-${{ inputs.deps-sha }}-${{ inputs.patch-hash }}-ckpt-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.attempt }}
         restore-keys: |
-          krita-${{ inputs.flavor }}-${{ inputs.version }}-${{ inputs.patch-hash }}-
+          krita-${{ inputs.flavor }}-${{ inputs.version }}-${{ inputs.deps-sha }}-${{ inputs.patch-hash }}-
 
     - name: Check state
       id: check
@@ -73,7 +78,11 @@ runs:
       run: |
         set -u
         mkdir -p "/ci/state-krita-${{ inputs.flavor }}"
-        if [ -f "/ci/state-krita-${{ inputs.flavor }}/FINALIZED" ]; then
+        # FINALIZED alone is not enough: the package lives in results and a
+        # cache eviction can leave the marker without the AppImage.  Rebuild
+        # in that case instead of failing the upload/release later.
+        if [ -f "/ci/state-krita-${{ inputs.flavor }}/FINALIZED" ] && \
+           ls "/ci/results-${{ inputs.flavor }}/"*.AppImage >/dev/null 2>&1; then
           echo "done=true" >> "$GITHUB_OUTPUT"
           echo "## Already packaged in an earlier attempt"
         else
@@ -118,8 +127,8 @@ runs:
         fi
         exit $rc
 
-    - name: Install, test and package
-      id: finalize
+    - name: Install and package
+      id: package
       if: steps.check.outputs.done != 'true' && steps.build.outputs.rc == '0'
       shell: bash
       run: |
@@ -127,20 +136,40 @@ runs:
         KRITACI_KRITA_DIR=/ci/krita-${{ inputs.flavor }} \
         KRITACI_VERSION='${{ inputs.version }}' \
         KRITACI_RESULTS=/ci/results-${{ inputs.flavor }} \
-          bash "$GITHUB_ACTION_PATH/../../finalize-krita.sh" '${{ inputs.flavor }}'
+          bash "$GITHUB_ACTION_PATH/../../finalize-krita.sh" '${{ inputs.flavor }}' package
         touch /ci/state-krita-${{ inputs.flavor }}/FINALIZED
 
-    - name: Upload AppImage and test results
-      if: steps.check.outputs.done != 'true' && steps.finalize.outcome == 'success'
+    - name: Upload AppImage
+      if: (steps.check.outputs.done != 'true' && steps.package.outcome == 'success') || steps.check.outputs.done == 'true'
       uses: actions/upload-artifact@v4
       with:
-        name: krita-${{ inputs.flavor }}-${{ inputs.version }}-arm64
+        name: krita-${{ inputs.flavor }}-${{ inputs.version }}-arm64-r${{ github.run_attempt }}
         path: |
           /ci/results-${{ inputs.flavor }}/krita-${{ inputs.version }}-aarch64.AppImage
           /ci/results-${{ inputs.flavor }}/krita-${{ inputs.version }}-aarch64.AppImage.zsync
+        if-no-files-found: error
+
+    - name: Run tests
+      id: test
+      if: steps.check.outputs.done != 'true' && steps.package.outcome == 'success'
+      continue-on-error: true
+      shell: bash
+      run: |
+        set -u
+        KRITACI_KRITA_DIR=/ci/krita-${{ inputs.flavor }} \
+        KRITACI_VERSION='${{ inputs.version }}' \
+        KRITACI_RESULTS=/ci/results-${{ inputs.flavor }} \
+          bash "$GITHUB_ACTION_PATH/../../finalize-krita.sh" '${{ inputs.flavor }}' test
+
+    - name: Upload test results
+      if: always() && (steps.test.outcome == 'success' || steps.test.outcome == 'failure' || steps.check.outputs.done == 'true')
+      uses: actions/upload-artifact@v4
+      with:
+        name: krita-tests-${{ inputs.flavor }}-${{ inputs.version }}-r${{ github.run_attempt }}
+        path: |
           /ci/results-${{ inputs.flavor }}/ctest.xml
           /ci/results-${{ inputs.flavor }}/ctest.log
-        if-no-files-found: error
+        if-no-files-found: warn
 
     - name: Save Krita checkpoint
       if: always()
@@ -149,4 +178,5 @@ runs:
         path: |
           /ci/ccache-krita-${{ inputs.flavor }}
           /ci/state-krita-${{ inputs.flavor }}
-        key: krita-${{ inputs.flavor }}-${{ inputs.version }}-${{ inputs.patch-hash }}-ckpt-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.attempt }}
+          /ci/results-${{ inputs.flavor }}
+        key: krita-${{ inputs.flavor }}-${{ inputs.version }}-${{ inputs.deps-sha }}-${{ inputs.patch-hash }}-ckpt-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.attempt }}

@@ -36,6 +36,11 @@ if ((Test-Path (Join-Path $state 'BUILT')) -and (Test-Path (Join-Path $build '_b
 
 $env:CCACHE_DIR = $ccache
 $env:CCACHE_MAXSIZE = '6G'
+$env:CCACHE_BASEDIR = $base
+$ccacheCmd = Get-Command ccache -ErrorAction SilentlyContinue
+if (-not $ccacheCmd) {
+    Write-Host '::warning::ccache was not found on PATH; this build will not be resumable across jobs'
+}
 
 $bdir = Join-Path $build '_build'
 New-Item -ItemType Directory -Force -Path $bdir | Out-Null
@@ -44,7 +49,7 @@ Set-Location $bdir
 if (-not (Test-Path (Join-Path $bdir 'CMakeCache.txt'))) {
     # The compiler comes from the activated environment (llvm-mingw clang,
     # matching the dependency stack); ccache is used when on PATH.
-    $launcher = if (Get-Command ccache -ErrorAction SilentlyContinue) {
+    $launcher = if ($ccacheCmd) {
         @('-DCMAKE_C_COMPILER_LAUNCHER=ccache', '-DCMAKE_CXX_COMPILER_LAUNCHER=ccache')
     } else { @() }
     & cmake -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DBUILD_TESTING=ON `
@@ -61,24 +66,28 @@ Write-Host "## Building Krita $version (Windows), budget ${Budget}s"
 $make = Start-Process -FilePath 'cmd' -ArgumentList '/c', 'ninja' `
     -WorkingDirectory $bdir -RedirectStandardOutput build.cont.log `
     -RedirectStandardError build.cont.err -NoNewWindow -PassThru
+if (-not $make) {
+    Write-Host '## failed to start ninja'
+    exit 1
+}
+$timedOut = $false
 $exited = $make.WaitForExit($Budget * 1000)
 if (-not $exited) {
+    $timedOut = $true
     & taskkill /T /F /PID $make.Id 2>$null | Out-Null
     $make.WaitForExit()
 }
-Get-Content build.cont.log -Tail 5
+Get-Content build.cont.log -Tail 5 -ErrorAction SilentlyContinue
+if ($timedOut) {
+    # Distinguish "killed by budget" from a real failure; do not infer this
+    # from log text, a killed ninja may leave any tail.
+    Write-Host '## Build budget exhausted, ccache checkpointed; rerun to continue'
+    exit 75
+}
 if ($make.ExitCode -eq 0 -and (Test-Path (Join-Path $bdir 'bin\krita.exe'))) {
     New-Item -ItemType File -Force -Path (Join-Path $state 'BUILT') | Out-Null
     Write-Host '## Krita build finished'
     exit 0
 }
-if ($make.ExitCode -ne 0 -and -not (Test-Path (Join-Path $bdir 'bin\krita.exe'))) {
-    # Distinguish "killed by budget" from a real failure: a real failure
-    # leaves a CMake/ninja error line at the end of the log.
-    if (Select-String -Quiet -Path build.cont.log, build.cont.err -Pattern 'error|FAILED') {
-        Write-Host "## Build failed (rc=$($make.ExitCode))"
-        exit 1
-    }
-}
-Write-Host '## Build budget exhausted, ccache checkpointed; rerun to continue'
-exit 75
+Write-Host "## Build failed (rc=$($make.ExitCode), krita.exe exists: $(Test-Path (Join-Path $bdir 'bin\krita.exe')))"
+exit 1

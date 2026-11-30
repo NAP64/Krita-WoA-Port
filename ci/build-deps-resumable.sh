@@ -66,7 +66,8 @@ export KDECI_BUILD_TYPE=Release
 export KDECI_INSTALL_TARGET=ext_install
 export KDECI_SHARED_INSTALL_PATH="$install"
 export KDECI_WORKDIR_PATH="$work"
-export KDECI_CCACHE_DIR="$ccache"
+# run-ci-build.py reads KDECI_CC_CACHE (not KDECI_CCACHE_DIR).
+export KDECI_CC_CACHE="$ccache"
 export KDECI_CACHE_PATH="$cache"
 export KDECI_REPO_METADATA_PATH="$deps/repo-metadata"
 export KDECI_REMOVE_INSTALL_FOLDERS_AFTER_BUILD=False
@@ -95,16 +96,24 @@ fi
 # `setsid --wait` propagates the exit code; the group id is written to a
 # pidfile because the child, not setsid, is the group leader.
 echo "## Building $flavor dependency stack (budget ${budget}s), log: $log"
-cd "$deps"
+cd "$deps" || exit 1
 pidfile="$state/seed.pid"
+rm -f "$pidfile"
+log_lines_before=$(wc -l < "$log" 2>/dev/null || echo 0)
 setsid --wait bash -c "echo \$\$ > '$pidfile'; exec python3 '$util/seed-package-registry.py' \
     --seed-file latest/krita-deps.yml \
     --platform '$platform' \
     --skip-dependencies-fetch >> '$log' 2>&1" < /dev/null &
 seed=$!
 (
-    sleep 5
-    pg=$(cat "$pidfile" 2>/dev/null || echo "")
+    # Wait for the group leader to publish its pid (poll, do not assume a
+    # fixed startup latency on a loaded runner).
+    pg=""
+    for _ in $(seq 1 60); do
+        pg=$(cat "$pidfile" 2>/dev/null || echo "")
+        [ -n "$pg" ] && break
+        sleep 1
+    done
     sleep "$budget"
     if [ -n "$pg" ]; then
         kill -TERM -"$pg" 2>/dev/null
@@ -125,7 +134,11 @@ if [ "$rc" -eq 0 ]; then
     echo "## Dependency stack complete for $flavor"
     exit 0
 fi
-if [ "$rc" -eq 143 ] || [ "$rc" -eq 137 ] || grep -q 'CI-WRAP: time budget exhausted' "$log"; then
+# Only look at lines appended by *this* attempt: the log accumulates across
+# resumable runs, and an old "budget exhausted" line must not mask a real
+# failure now.
+if [ "$rc" -eq 143 ] || [ "$rc" -eq 137 ] || \
+   tail -n +"$(( log_lines_before + 1 ))" "$log" | grep -q 'CI-WRAP: time budget exhausted'; then
     echo "## Budget exhausted, progress checkpointed; rerun to continue"
     exit 75
 fi

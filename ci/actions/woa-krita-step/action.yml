@@ -2,8 +2,9 @@ name: 'WoA Krita build step'
 description: >
   One resumable slice of the Windows-on-ARM Krita build: restore the finished
   dependency install plus the ccache checkpoint, compile within the time
-  budget, and on completion install, test and zip-package via
-  package-complete.py.
+  budget, and on completion install and zip-package via package-complete.py.
+  ctest runs afterwards as a separate, non-blocking step so it cannot delay
+  the package upload.
 inputs:
   attempt:
     description: 'position in the job chain (used only for cache keys)'
@@ -20,8 +21,11 @@ inputs:
   deps-sha:
     description: 'krita-deps-management branch head sha (cache key)'
     required: true
+  deps-hash:
+    description: 'hash of the dependency build inputs (deps cache key)'
+    required: true
   patch-hash:
-    description: 'hash of the patches (cache key)'
+    description: 'hash of the Krita build inputs (Krita cache key)'
     required: true
   llvm-mingw-url:
     description: 'llvm-mingw release zip (must match the deps job)'
@@ -47,9 +51,11 @@ runs:
         path: |
           D:/ci/install-win
           D:/ci/state-win
-        key: deps-win-${{ inputs.deps-sha }}-${{ inputs.patch-hash }}-restore-${{ inputs.attempt }}
+          D:/ci/tools
+          D:/ci/PythonEnv
+        key: deps-win-${{ inputs.deps-sha }}-${{ inputs.deps-hash }}-restore-${{ inputs.attempt }}
         restore-keys: |
-          deps-win-${{ inputs.deps-sha }}-${{ inputs.patch-hash }}-
+          deps-win-${{ inputs.deps-sha }}-${{ inputs.deps-hash }}-
 
     - name: Check dependency stack
       shell: pwsh
@@ -65,18 +71,22 @@ runs:
         path: |
           D:/ci/ccache-krita-win
           D:/ci/state-krita-win
+          D:/ci/results-win
           D:/ci/ico
           D:/ci/krita-ico-source.zip
-        key: krita-win-${{ inputs.version }}-${{ inputs.patch-hash }}-ckpt-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.attempt }}
+        key: krita-win-${{ inputs.version }}-${{ inputs.deps-sha }}-${{ inputs.patch-hash }}-ckpt-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.attempt }}
         restore-keys: |
-          krita-win-${{ inputs.version }}-${{ inputs.patch-hash }}-
+          krita-win-${{ inputs.version }}-${{ inputs.deps-sha }}-${{ inputs.patch-hash }}-
 
     - name: Check state
       id: check
       shell: pwsh
       run: |
         New-Item -ItemType Directory -Force -Path D:\ci\state-krita-win | Out-Null
-        if (Test-Path D:\ci\state-krita-win\FINALIZED) {
+        # FINALIZED alone is not enough: the package lives in results-win and
+        # a cache eviction can leave the marker without the zip.  Rebuild in
+        # that case instead of failing the upload/release later.
+        if ((Test-Path D:\ci\state-krita-win\FINALIZED) -and (Test-Path 'D:\ci\results-win\*.zip')) {
           'done=true' >> $env:GITHUB_OUTPUT
           Write-Host '## Already packaged in an earlier attempt'
         } else {
@@ -92,7 +102,11 @@ runs:
         $ErrorActionPreference = 'Stop'
         $patch = "$env:GITHUB_WORKSPACE\krita.patch"
         Remove-Item -Recurse -Force D:\ci\krita-win -ErrorAction SilentlyContinue
-        git clone --depth 1 --branch ${{ inputs.tag }} ${{ inputs.krita-repo }} D:\ci\krita-win
+        git clone --depth 1 -c core.autocrlf=false --branch ${{ inputs.tag }} ${{ inputs.krita-repo }} D:\ci\krita-win
+        if ($LASTEXITCODE -ne 0) {
+          Write-Host '::error::failed to clone the Krita source tree'
+          exit 1
+        }
         git -C D:\ci\krita-win apply --check $patch
         if ($LASTEXITCODE -ne 0) {
           gh issue create --label patch-drift --title "krita patch drift (win) at ${{ inputs.tag }}" `
@@ -101,14 +115,26 @@ runs:
           exit 1
         }
         git -C D:\ci\krita-win apply $patch
+        if ($LASTEXITCODE -ne 0) {
+          Write-Host '::error::failed to apply krita.patch'
+          exit 1
+        }
 
     - name: Build Krita
       id: build
       if: steps.check.outputs.done != 'true'
       shell: pwsh
       run: |
+        if (-not (Test-Path D:\ci\PythonEnv\Scripts\base-env.bat)) {
+          Write-Host '::error::D:\ci\PythonEnv is missing; the dependency checkpoint is incomplete'
+          exit 1
+        }
+        $envDump = cmd /c "call D:\ci\PythonEnv\Scripts\base-env.bat >nul 2>&1 && set"
+        foreach ($line in $envDump) {
+          if ($line -match '^(.*?)=(.*)$') { Set-Item -Force -Path "Env:$($matches[1])" -Value $matches[2] }
+        }
         $lm = 'D:\ci\tools\llvm-mingw'
-        $env:PATH = "$lm\bin;$lm\aarch64-w64-mingw32\bin;D:\ci\install-win\bin;D:\ci\install-win\lib;$env:PATH"
+        $env:PATH = "$lm\bin;$lm\aarch64-w64-mingw32\bin;D:\ci\tools\ccache;D:\ci\install-win\bin;D:\ci\install-win\lib;$env:PATH"
         $env:PYTHONPATH = 'D:\ci\install-win\lib\site-packages'
         $env:LLVM_INSTALL_DIR = $lm
         $env:KRITACI_KRITA_DIR = 'D:\ci\krita-win'
@@ -116,36 +142,66 @@ runs:
         $env:KRITACI_BASE = 'D:\ci'
         & $env:GITHUB_WORKSPACE\ci\build-krita.ps1 -Budget ${{ inputs.budget }}
         $rc = $LASTEXITCODE
+        "rc=$rc" >> $env:GITHUB_OUTPUT
         if ($rc -eq 75) { Write-Host '::notice::Compilation budget exhausted, continuing in the next job'; exit 0 }
         exit $rc
 
-    - name: Install, test and package
-      id: finalize
+    - name: Install and package
+      id: package
       if: steps.check.outputs.done != 'true' && steps.build.outputs.rc == '0'
       shell: pwsh
       run: |
+        if (-not (Test-Path D:\ci\PythonEnv\Scripts\base-env.bat)) {
+          Write-Host '::error::D:\ci\PythonEnv is missing; the dependency checkpoint is incomplete'
+          exit 1
+        }
+        $envDump = cmd /c "call D:\ci\PythonEnv\Scripts\base-env.bat >nul 2>&1 && set"
+        foreach ($line in $envDump) {
+          if ($line -match '^(.*?)=(.*)$') { Set-Item -Force -Path "Env:$($matches[1])" -Value $matches[2] }
+        }
         $lm = 'D:\ci\tools\llvm-mingw'
-        $env:PATH = "$lm\bin;$lm\aarch64-w64-mingw32\bin;D:\ci\install-win\bin;D:\ci\install-win\lib;$env:PATH"
+        $env:PATH = "$lm\bin;$lm\aarch64-w64-mingw32\bin;D:\ci\tools\ccache;D:\ci\install-win\bin;D:\ci\install-win\lib;$env:PATH"
         $env:PYTHONPATH = 'D:\ci\install-win\lib\site-packages'
+        $env:LLVM_INSTALL_DIR = $lm
         $env:KRITACI_KRITA_DIR = 'D:\ci\krita-win'
         $env:KRITACI_VERSION = '${{ inputs.version }}'
         $env:KRITACI_BASE = 'D:\ci'
         $env:KRITACI_RESULTS = 'D:\ci\results-win'
         $env:KRITACI_ICO_ZIP = '${{ inputs.ico-zip-url }}'
-        & $env:GITHUB_WORKSPACE\ci\finalize-krita.ps1
+        & $env:GITHUB_WORKSPACE\ci\finalize-krita.ps1 -Mode package
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         New-Item -ItemType File -Force -Path D:\ci\state-krita-win\FINALIZED | Out-Null
 
-    - name: Upload package and test results
-      if: steps.check.outputs.done != 'true' && steps.finalize.outcome == 'success'
+    - name: Upload package
+      if: (steps.check.outputs.done != 'true' && steps.package.outcome == 'success') || steps.check.outputs.done == 'true'
       uses: actions/upload-artifact@v4
       with:
-        name: krita-woa-${{ inputs.version }}
+        name: krita-woa-${{ inputs.version }}-r${{ github.run_attempt }}
         path: |
           D:/ci/results-win/*.zip
+        if-no-files-found: error
+
+    - name: Run tests
+      id: test
+      if: steps.check.outputs.done != 'true' && steps.package.outcome == 'success'
+      continue-on-error: true
+      shell: pwsh
+      run: |
+        $env:PATH = "D:\ci\install-win\bin;D:\ci\install-win\lib;$env:PATH"
+        $env:PYTHONPATH = 'D:\ci\install-win\lib\site-packages'
+        $env:KRITACI_BASE = 'D:\ci'
+        $env:KRITACI_RESULTS = 'D:\ci\results-win'
+        & $env:GITHUB_WORKSPACE\ci\finalize-krita.ps1 -Mode test
+
+    - name: Upload test results
+      if: always() && (steps.test.outcome == 'success' || steps.test.outcome == 'failure' || steps.check.outputs.done == 'true')
+      uses: actions/upload-artifact@v4
+      with:
+        name: krita-tests-woa-${{ inputs.version }}-r${{ github.run_attempt }}
+        path: |
           D:/ci/results-win/ctest.xml
           D:/ci/results-win/ctest.log
-        if-no-files-found: error
+        if-no-files-found: warn
 
     - name: Save Krita checkpoint
       if: always()
@@ -154,6 +210,7 @@ runs:
         path: |
           D:/ci/ccache-krita-win
           D:/ci/state-krita-win
+          D:/ci/results-win
           D:/ci/ico
           D:/ci/krita-ico-source.zip
-        key: krita-win-${{ inputs.version }}-${{ inputs.patch-hash }}-ckpt-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.attempt }}
+        key: krita-win-${{ inputs.version }}-${{ inputs.deps-sha }}-${{ inputs.patch-hash }}-ckpt-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.attempt }}

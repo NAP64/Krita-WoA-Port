@@ -8,7 +8,10 @@ ENV TZ=Etc/UTC
 ENV DEBIAN_FRONTEND=noninteractive
 RUN ln -snf /usr/share/zoneinfo/$TZ /etc/localtime && echo $TZ > /etc/timezone
 
-RUN useradd -d /home/appimage/ -u 1000 --user-group --create-home -G video appimage
+# GitHub-hosted Ubuntu runners run the job as UID 1001 and mount the
+# workspace with that owner.  Matching it lets checkout and the Actions
+# caches work without the container-jobs' --user root workaround.
+RUN useradd -d /home/appimage/ -u 1001 --user-group --create-home -G video appimage
 
 COPY build.sh /var/lib/ci-files/
 RUN chmod +x /var/lib/ci-files/build.sh && /var/lib/ci-files/build.sh && apt-get -qq clean

@@ -1,10 +1,12 @@
 #!/bin/bash
 # Install Krita, build the out-of-tree GMic plugin (with GCC: Clang 22
-# crashes on gmic.cpp), run the ctest suite and package the AppImage.
+# crashes on gmic.cpp) and package the AppImage, or run the ctest suite.
+# The phases are separate so a slow/hanging test cannot lose an otherwise
+# finished package.
 # Must run in the same job that finished build-krita.sh (the build tree is
 # not cached, only the install prefix, ccache and the marker files are).
 #
-# usage: finalize-krita.sh <qt6|qt5>
+# usage: finalize-krita.sh <qt6|qt5> [package|test]
 #
 # Required environment:
 #   KRITACI_KRITA_DIR   patched krita source checkout
@@ -14,6 +16,11 @@
 #   KRITACI_BASE        scratch root, identical on every run (default /ci)
 set -u
 flavor="$1"
+mode="${2:-package}"
+case "$mode" in
+    package|test) ;;
+    *) echo "usage: $0 <qt6|qt5> [package|test]" >&2; exit 2 ;;
+esac
 
 base="${KRITACI_BASE:-/ci}"
 src="$KRITACI_KRITA_DIR"
@@ -33,6 +40,18 @@ export PATH="$install/bin:$PATH"
 export CMAKE_PREFIX_PATH="$install"
 export PKG_CONFIG_PATH="$install/lib/pkgconfig:$install/share/pkgconfig:/usr/lib/pkgconfig:/usr/share/pkgconfig"
 
+if [ "$mode" = test ]; then
+    echo "## ctest"
+    bash "$selfdir/run-krita-tests.sh" \
+        "$build" "$install" "$results/ctest.xml" 4 300 \
+        > "$state/ctest.log" 2>&1
+    ctest_rc=$?
+    echo "## ctest exit: $ctest_rc (see ctest.log)"
+    grep -E 'tests passed|tests failed' "$state/ctest.log" | tail -2 || true
+    cp "$state/ctest.log" "$results/ctest.log" 2>/dev/null || true
+    exit 0
+fi
+
 echo "## make install"
 ( cd "$build" && make -j4 install ) > "$state/install.log" 2>&1 || {
     tail -n 40 "$state/install.log"; echo "## install failed"; exit 1; }
@@ -43,27 +62,18 @@ mkdir -p "$build/plugins"
 # build-plugins.py installs into $PWD/_install but 3rdparty_plugins/CMakeLists.txt
 # aborts unless that directory already exists.
 mkdir -p "$build/plugins/_install"
-( cd "$build/plugins" && env CC=gcc-12 CXX=g++-12 \
+if ! ( cd "$build/plugins" && env CC=gcc-12 CXX=g++-12 \
     KDECI_SOURCES_DIR="$src" \
     KDECI_CACHE_PATH="$base/cache-$flavor" \
     KDECI_INTERNAL_USE_CCACHE=False \
     KDECI_BUILD_TYPE=RelWithDebInfo \
     KRITACI_PARALLEL_JOBS=4 \
-    python3 "$src/build-tools/ci-scripts/build-plugins.py" ) > "$state/gmic.log" 2>&1
-if [ $? -ne 0 ]; then
+    python3 "$src/build-tools/ci-scripts/build-plugins.py" ) > "$state/gmic.log" 2>&1; then
     tail -n 40 "$state/gmic.log"
     echo "## WARNING: GMic plugin build failed, continuing without it"
 elif [ ! -f "$build/plugins/_install/lib/kritaplugins/krita_gmic_qt.so" ]; then
     echo "## WARNING: krita_gmic_qt.so missing after build-plugins.py"
 fi
-
-echo "## ctest"
-bash "$selfdir/run-krita-tests.sh" \
-    "$build" "$install" "$results/ctest.xml" 4 300 \
-    > "$state/ctest.log" 2>&1
-ctest_rc=$?
-echo "## ctest exit: $ctest_rc (see ctest.log)"
-grep -E 'tests passed|tests failed' "$state/ctest.log" | tail -2 || true
 
 echo "## Assembling AppDir"
 rm -rf "$appdir"
@@ -94,5 +104,4 @@ appimage=$(find "$base" -maxdepth 1 -name "krita-${version}-aarch64.AppImage" | 
 cp "$appimage" "$results/"
 zsync=$(find "$base" -maxdepth 1 -iname "*aarch64.appimage.zsync" | head -1)
 [ -n "$zsync" ] && cp "$zsync" "$results/krita-${version}-aarch64.AppImage.zsync"
-cp "$state/ctest.log" "$results/ctest.log" 2>/dev/null
-echo "## Finalized: $(ls "$results")"
+echo "## Packaged: $(ls "$results")"

@@ -21,7 +21,7 @@ export XDG_RUNTIME_DIR=/tmp/runtime-krita-tests
 mkdir -p "$XDG_RUNTIME_DIR"
 chmod 700 "$XDG_RUNTIME_DIR"
 
-cd "$build"
+cd "$build" || exit 1
 xvfb-run -a -s "-screen 0 1600x1200x24" bash -c '
     openbox >/dev/null 2>&1 &
     exec dbus-run-session -- ctest -j '"$jobs"' --output-on-failure --timeout '"$timeout"' --output-junit '"$result"'

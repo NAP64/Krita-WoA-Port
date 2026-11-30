@@ -45,12 +45,16 @@ env:
   KRITA_UPSTREAM: https://invent.kde.org/graphics/krita.git
   DEPS_UPSTREAM: ${{ vars.DEPS_WIN_REPO || 'https://github.com/KDE/krita-deps-management.git' }}
   DEPS_WIN_BRANCH: ${{ vars.DEPS_WIN_BRANCH || 'master' }}
+  # Bump this when the cache/checkpoint format changes, not on every CI edit.
+  CACHE_VERSION: v1
   # x86_64-host llvm-mingw works on WoA runners through emulation; keep in
   # sync with whatever the manual build uses (update to the latest release).
-  LLVM_MINGW_URL: ${{ vars.LLVM_MINGW_URL || 'https://github.com/msys2/llvm-mingw/releases/download/llvm-mingw-20260324-ucrt-x86_64/llvm-mingw-20260324-ucrt-x86_64.zip' }}
+  LLVM_MINGW_URL: ${{ vars.LLVM_MINGW_URL || 'https://github.com/mstorsjo/llvm-mingw/releases/download/20261117/llvm-mingw-20261117-ucrt-x86_64.zip' }}
   # Official Krita Windows zip used only to source krita.ico/kritafile.ico
   # (icoutils does not build for aarch64).
-  KRITA_ICO_ZIP_URL: ${{ vars.KRITA_ICO_ZIP_URL || 'https://download.kde.org/stable/krita/5.3.5.1/krita-5.3.5.1-x64.zip' }}
+  # Keep this on a release that actually exists on download.kde.org; the
+  # icons are version-independent, so this does not have to match the build.
+  KRITA_ICO_ZIP_URL: ${{ vars.KRITA_ICO_ZIP_URL || 'https://download.kde.org/stable/krita/5.3.5/krita-x64-5.3.5.zip' }}
 
 jobs:
   detect:
@@ -59,6 +63,8 @@ jobs:
       tag: ${{ steps.version.outputs.tag }}
       version: ${{ steps.version.outputs.version }}
       deps_sha: ${{ steps.shas.outputs.deps }}
+      ciutil_sha: ${{ steps.shas.outputs.ciutil }}
+      deps_hash: ${{ steps.shas.outputs.deps_hash }}
       patch_hash: ${{ steps.shas.outputs.patch_hash }}
       skip: ${{ steps.release-check.outputs.skip }}
     steps:
@@ -88,8 +94,25 @@ jobs:
         id: shas
         run: |
           set -u
-          echo "deps=$(git ls-remote "$DEPS_UPSTREAM" "refs/heads/$DEPS_WIN_BRANCH" | cut -f1)" >> "$GITHUB_OUTPUT"
-          echo "patch_hash=$(find krita.patch openssl.patch kdm ci docker -name '*.patch' -o -name '*.sh' -o -name '*.ps1' -o -name '*.py' -o -name '*.yml' -o -name '*.lf' 2>/dev/null | sort | xargs sha256sum | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+          deps=$(git ls-remote "$DEPS_UPSTREAM" "refs/heads/$DEPS_WIN_BRANCH" | cut -f1)
+          ciutil=$(git ls-remote https://github.com/KDE/krita-ci-utilities.git refs/heads/master | cut -f1)
+          [ -n "$deps" ] || { echo "::error::cannot resolve $DEPS_UPSTREAM refs/heads/$DEPS_WIN_BRANCH"; exit 1; }
+          [ -n "$ciutil" ] || { echo "::error::cannot resolve krita-ci-utilities master"; exit 1; }
+          {
+            echo "deps=$deps"
+            echo "ciutil=$ciutil"
+          } >> "$GITHUB_OUTPUT"
+          # Two hashes: a Krita patch change must not throw away the
+          # dependency build, and a dependency/toolchain change must
+          # invalidate the Krita package.  ci/actions/*.yml is deliberately
+          # excluded; bump CACHE_VERSION when the cache layout changes.
+          deps_files_hash=$(find kdm/master kdm/ci-utilities.patch openssl.patch ci/build-deps-resumable.ps1 ci/run-ci-build-wrapper.py -type f | sort | xargs sha256sum | sha256sum)
+          deps_hash=$(printf '%s\n%s\n%s\n%s\n' "$deps_files_hash" "$LLVM_MINGW_URL" "$CACHE_VERSION" "$ciutil" | sha256sum | cut -c1-16)
+          krita_files_hash=$(find krita.patch ci/build-krita.ps1 ci/finalize-krita.ps1 -type f | sort | xargs sha256sum | sha256sum)
+          {
+            echo "deps_hash=$deps_hash"
+            echo "patch_hash=$(printf '%s\n%s\n%s\n' "$deps_hash" "$krita_files_hash" "$CACHE_VERSION" | sha256sum | cut -c1-16)"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Skip when the release already exists
         id: release-check
@@ -115,13 +138,15 @@ jobs:
     timeout-minutes: 355
     name: WoA deps (1/4)
     steps:
+      - uses: actions/checkout@v4
       - uses: ./ci/actions/woa-deps-step
         with:
           attempt: '1'
           deps-repo: ${{ env.DEPS_UPSTREAM }}
           deps-branch: ${{ env.DEPS_WIN_BRANCH }}
           deps-sha: ${{ needs.detect.outputs.deps_sha }}
-          patch-hash: ${{ needs.detect.outputs.patch_hash }}
+          ciutil-sha: ${{ needs.detect.outputs.ciutil_sha }}
+          patch-hash: ${{ needs.detect.outputs.deps_hash }}
           llvm-mingw-url: ${{ env.LLVM_MINGW_URL }}
 
   woa-deps-2:
@@ -131,13 +156,15 @@ jobs:
     timeout-minutes: 355
     name: WoA deps (2/4)
     steps:
+      - uses: actions/checkout@v4
       - uses: ./ci/actions/woa-deps-step
         with:
           attempt: '2'
           deps-repo: ${{ env.DEPS_UPSTREAM }}
           deps-branch: ${{ env.DEPS_WIN_BRANCH }}
           deps-sha: ${{ needs.detect.outputs.deps_sha }}
-          patch-hash: ${{ needs.detect.outputs.patch_hash }}
+          ciutil-sha: ${{ needs.detect.outputs.ciutil_sha }}
+          patch-hash: ${{ needs.detect.outputs.deps_hash }}
           llvm-mingw-url: ${{ env.LLVM_MINGW_URL }}
 
   woa-deps-3:
@@ -147,13 +174,15 @@ jobs:
     timeout-minutes: 355
     name: WoA deps (3/4)
     steps:
+      - uses: actions/checkout@v4
       - uses: ./ci/actions/woa-deps-step
         with:
           attempt: '3'
           deps-repo: ${{ env.DEPS_UPSTREAM }}
           deps-branch: ${{ env.DEPS_WIN_BRANCH }}
           deps-sha: ${{ needs.detect.outputs.deps_sha }}
-          patch-hash: ${{ needs.detect.outputs.patch_hash }}
+          ciutil-sha: ${{ needs.detect.outputs.ciutil_sha }}
+          patch-hash: ${{ needs.detect.outputs.deps_hash }}
           llvm-mingw-url: ${{ env.LLVM_MINGW_URL }}
 
   woa-deps-4:
@@ -163,13 +192,15 @@ jobs:
     timeout-minutes: 355
     name: WoA deps (4/4)
     steps:
+      - uses: actions/checkout@v4
       - uses: ./ci/actions/woa-deps-step
         with:
           attempt: '4'
           deps-repo: ${{ env.DEPS_UPSTREAM }}
           deps-branch: ${{ env.DEPS_WIN_BRANCH }}
           deps-sha: ${{ needs.detect.outputs.deps_sha }}
-          patch-hash: ${{ needs.detect.outputs.patch_hash }}
+          ciutil-sha: ${{ needs.detect.outputs.ciutil_sha }}
+          patch-hash: ${{ needs.detect.outputs.deps_hash }}
           llvm-mingw-url: ${{ env.LLVM_MINGW_URL }}
 
   # ---- Krita (resumable chain) ------------------------------------------------
@@ -180,6 +211,7 @@ jobs:
     timeout-minutes: 355
     name: WoA krita (1/3)
     steps:
+      - uses: actions/checkout@v4
       - uses: ./ci/actions/woa-krita-step
         with:
           attempt: '1'
@@ -187,6 +219,7 @@ jobs:
           tag: ${{ needs.detect.outputs.tag }}
           version: ${{ needs.detect.outputs.version }}
           deps-sha: ${{ needs.detect.outputs.deps_sha }}
+          deps-hash: ${{ needs.detect.outputs.deps_hash }}
           patch-hash: ${{ needs.detect.outputs.patch_hash }}
           llvm-mingw-url: ${{ env.LLVM_MINGW_URL }}
           ico-zip-url: ${{ env.KRITA_ICO_ZIP_URL }}
@@ -198,6 +231,7 @@ jobs:
     timeout-minutes: 355
     name: WoA krita (2/3)
     steps:
+      - uses: actions/checkout@v4
       - uses: ./ci/actions/woa-krita-step
         with:
           attempt: '2'
@@ -205,6 +239,7 @@ jobs:
           tag: ${{ needs.detect.outputs.tag }}
           version: ${{ needs.detect.outputs.version }}
           deps-sha: ${{ needs.detect.outputs.deps_sha }}
+          deps-hash: ${{ needs.detect.outputs.deps_hash }}
           patch-hash: ${{ needs.detect.outputs.patch_hash }}
           llvm-mingw-url: ${{ env.LLVM_MINGW_URL }}
           ico-zip-url: ${{ env.KRITA_ICO_ZIP_URL }}
@@ -216,6 +251,7 @@ jobs:
     timeout-minutes: 355
     name: WoA krita (3/3)
     steps:
+      - uses: actions/checkout@v4
       - uses: ./ci/actions/woa-krita-step
         with:
           attempt: '3'
@@ -223,6 +259,7 @@ jobs:
           tag: ${{ needs.detect.outputs.tag }}
           version: ${{ needs.detect.outputs.version }}
           deps-sha: ${{ needs.detect.outputs.deps_sha }}
+          deps-hash: ${{ needs.detect.outputs.deps_hash }}
           patch-hash: ${{ needs.detect.outputs.patch_hash }}
           llvm-mingw-url: ${{ env.LLVM_MINGW_URL }}
           ico-zip-url: ${{ env.KRITA_ICO_ZIP_URL }}
@@ -246,6 +283,7 @@ jobs:
           TAG: ${{ needs.detect.outputs.tag }}
         run: |
           set -u
+          shopt -s nullglob
           notes="Automated Windows on ARM build of Krita \`$TAG\` (Qt5 $VERSION), llvm-mingw/Clang toolchain. ctest results attached; see the workflow annotations for the failure baseline."
           mkdir -p out
           for d in artifacts/krita-woa-*; do
@@ -253,7 +291,25 @@ jobs:
             [ -f "$d/ctest.xml" ] && cp "$d/ctest.xml" out/ctest-win.xml
             [ -f "$d/ctest.log" ] && cp "$d/ctest.log" out/ctest-win.log
           done
-          gh release create "v${VERSION}-woa" \
-            --title "Krita $VERSION Windows on ARM" \
-            --notes "$notes" \
-            out/*
+          # Tests are uploaded as separate artifacts so a long ctest run can
+          # never block the package upload.
+          for d in artifacts/krita-tests-woa-*; do
+            [ -f "$d/ctest.xml" ] && cp "$d/ctest.xml" out/ctest-win.xml
+            [ -f "$d/ctest.log" ] && cp "$d/ctest.log" out/ctest-win.log
+          done
+          compgen -G 'out/*.zip' >/dev/null || { echo "::error::no zip in release assets"; exit 1; }
+          release_tag="v${VERSION}-woa"
+          if gh release view "$release_tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            # Force reruns and partial releases reuse the existing release
+            # instead of failing on "release already exists".
+            gh release upload "$release_tag" -R "$GITHUB_REPOSITORY" --clobber out/*
+            gh release edit "$release_tag" -R "$GITHUB_REPOSITORY" \
+              --title "Krita $VERSION Windows on ARM" \
+              --notes "$notes"
+          else
+            gh release create "$release_tag" \
+              -R "$GITHUB_REPOSITORY" \
+              --title "Krita $VERSION Windows on ARM" \
+              --notes "$notes" \
+              out/*
+          fi

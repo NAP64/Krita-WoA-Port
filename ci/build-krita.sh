@@ -49,7 +49,7 @@ else
 fi
 
 mkdir -p "$build/_build"
-cd "$build/_build"
+cd "$build/_build" || exit 1
 if [ ! -f CMakeCache.txt ]; then
     cmake -DCMAKE_BUILD_TYPE=RelWithDebInfo \
           "${qt_args[@]}" \

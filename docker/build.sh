@@ -101,9 +101,18 @@ update-alternatives --set gcc /usr/bin/gcc-12
 update-alternatives --set g++ /usr/bin/g++-12
 update-alternatives --set gcov /usr/bin/gcov-12
 
-# Setup build and cache folders
-mkdir -p /builds /cache
-chown 1000:1000 /builds /cache
+# GitHub CLI: the workflow's patch-drift notifications run inside the
+# container, where the host's gh is not available.
+GH_VERSION=2.106.0
+wget -q "https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_linux_arm64.tar.gz" -O /tmp/gh.tar.gz
+tar xzf /tmp/gh.tar.gz -C /usr/local --strip-components=1
+rm -f /tmp/gh.tar.gz
+
+# Setup build and cache folders.  /ci is the scratch root used by the
+# workflow caches.  The image user is UID 1001, matching the owner of the
+# workspace mounted by GitHub-hosted Ubuntu runners.
+mkdir -p /builds /cache /ci
+chown 1001:1001 /builds /cache /ci
 
 # Make sure pip-installed cmake/ninja shadow the apt versions for all users
 ln -sf /usr/local/bin/cmake /usr/bin/cmake

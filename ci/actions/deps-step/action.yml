@@ -20,8 +20,11 @@ inputs:
   deps-sha:
     description: 'branch head sha, part of the cache key'
     required: true
+  ciutil-sha:
+    description: 'krita-ci-utilities commit sha'
+    required: true
   patch-hash:
-    description: 'hash of the patches, part of the cache key'
+    description: 'hash of the dependency build inputs, part of the cache key'
     required: true
   budget:
     description: 'wall-clock budget in seconds for this slice'
@@ -43,6 +46,7 @@ runs:
           /ci/state-${{ inputs.flavor }}
           /ci/downloads-${{ inputs.flavor }}
           /ci/cache-${{ inputs.flavor }}
+          /ci/ccache-${{ inputs.flavor }}
         key: deps-${{ inputs.flavor }}-${{ inputs.deps-sha }}-${{ inputs.patch-hash }}-ckpt-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.attempt }}
         restore-keys: |
           deps-${{ inputs.flavor }}-${{ inputs.deps-sha }}-${{ inputs.patch-hash }}-
@@ -54,11 +58,25 @@ runs:
         mkdir -p /ci
         if [ ! -d /ci/deps-${{ inputs.flavor }} ]; then
           git clone --depth 1 --branch '${{ inputs.deps-branch }}' '${{ inputs.deps-repo }}' /ci/deps-${{ inputs.flavor }}
+          # The cache key uses the branch head resolved by detect; pin the
+          # actual checkout to that SHA so a moving branch cannot mix code
+          # with an install tree built from a different revision.
+          if ! git -C /ci/deps-${{ inputs.flavor }} fetch --depth 1 origin '${{ inputs.deps-sha }}'; then
+            # Slow fallback for servers that reject fetching a reachable SHA.
+            git -C /ci/deps-${{ inputs.flavor }} fetch --unshallow origin '${{ inputs.deps-branch }}'
+          fi
+          git -C /ci/deps-${{ inputs.flavor }} checkout --detach '${{ inputs.deps-sha }}'
         fi
         if [ ! -d /ci/ci-utilities-${{ inputs.flavor }} ]; then
           # NOTE: --branch master is required: the repository default HEAD
           # points at a stale feature branch (kazakov/merge-dirs).
           git clone --depth 1 --branch master https://github.com/KDE/krita-ci-utilities.git /ci/ci-utilities-${{ inputs.flavor }}
+          if ! git -C /ci/ci-utilities-${{ inputs.flavor }} fetch --depth 1 origin '${{ inputs.ciutil-sha }}'; then
+            # Some servers do not allow fetching an arbitrary reachable SHA;
+            # fall back to the full branch history (only on this slow path).
+            git -C /ci/ci-utilities-${{ inputs.flavor }} fetch --unshallow origin master
+          fi
+          git -C /ci/ci-utilities-${{ inputs.flavor }} checkout --detach '${{ inputs.ciutil-sha }}'
           git -C /ci/ci-utilities-${{ inputs.flavor }} apply "$GITHUB_ACTION_PATH/../../../kdm/ci-utilities.patch"
         fi
 
@@ -112,7 +130,7 @@ runs:
         exit $rc
 
     - name: Save checkpoint
-      if: steps.build.outputs.rc != '1'
+      if: steps.build.outcome == 'success'
       uses: actions/cache/save@v4
       with:
         path: |
@@ -120,4 +138,5 @@ runs:
           /ci/state-${{ inputs.flavor }}
           /ci/downloads-${{ inputs.flavor }}
           /ci/cache-${{ inputs.flavor }}
+          /ci/ccache-${{ inputs.flavor }}
         key: deps-${{ inputs.flavor }}-${{ inputs.deps-sha }}-${{ inputs.patch-hash }}-ckpt-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.attempt }}

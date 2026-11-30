@@ -58,14 +58,17 @@ $env:KDECI_BUILD_TYPE = 'Release'
 $env:KDECI_INSTALL_TARGET = 'ext_install'
 $env:KDECI_SHARED_INSTALL_PATH = $install
 $env:KDECI_WORKDIR_PATH = $work
-$env:KDECI_CCACHE_DIR = $ccache
+# run-ci-build.py reads KDECI_CC_CACHE (not KDECI_CCACHE_DIR); keep the
+# ccache dir explicit so it is part of the Actions cache checkpoint.
+$env:KDECI_CC_CACHE = $ccache
 $env:KDECI_CACHE_PATH = $cache
 $env:KDECI_REPO_METADATA_PATH = (Join-Path $deps 'repo-metadata')
 $env:KDECI_REMOVE_INSTALL_FOLDERS_AFTER_BUILD = 'False'
 $env:EXTERNALS_DOWNLOAD_DIR = $downloads
 $env:KRITACI_STATE_DIR = $state
 # Stop cleanly between projects half an hour before the hard kill.
-$env:KRITACI_DEADLINE_EPOCH = [string]([int][double]::Parse((Get-Date -UFormat %s)) + $Budget - 1800)
+# (Get-Date -UFormat %s is culture-sensitive; DateTimeOffset is exact.)
+$env:KRITACI_DEADLINE_EPOCH = [string]([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() + $Budget - 1800)
 $env:PYTHONDONTWRITEBYTECODE = '1'
 
 # --- run ----------------------------------------------------------------------
@@ -78,9 +81,15 @@ $seed = Start-Process -FilePath 'python' `
     -WorkingDirectory $deps `
     -RedirectStandardOutput $log -RedirectStandardError "$log.err" `
     -NoNewWindow -PassThru
+if (-not $seed) {
+    Write-Host '::error::failed to start the dependency seed'
+    exit 1
+}
 
+$timedOut = $false
 $exited = $seed.WaitForExit($Budget * 1000)
 if (-not $exited) {
+    $timedOut = $true
     # Kill the whole tree (seed -> wrapper -> cmake/ninja/msbuild).
     & taskkill /T /F /PID $seed.Id 2>$null | Out-Null
     $seed.WaitForExit()
@@ -89,6 +98,12 @@ $rc = $seed.ExitCode
 
 Get-Content $log -Tail 40
 
+if ($timedOut) {
+    # taskkill gives an arbitrary Windows exit code; never treat the budget
+    # stop as a build failure or the resumable chain stops here.
+    Write-Host '## Budget exhausted, progress checkpointed; rerun to continue'
+    exit 75
+}
 if ($rc -eq 0) {
     New-Item -ItemType File -Force -Path (Join-Path $state 'COMPLETE') | Out-Null
     Write-Host '## Dependency stack complete for Windows'

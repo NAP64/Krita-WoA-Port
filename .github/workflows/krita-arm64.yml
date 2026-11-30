@@ -34,7 +34,9 @@ concurrency:
 
 env:
   KRITA_UPSTREAM: https://invent.kde.org/graphics/krita.git
-  DEPS_UPSTREAM: https://invent.kde.org/graphics/krita-deps-management.git
+  DEPS_UPSTREAM: https://invent.kde.org/packaging/krita-deps-management.git
+  # Bump this when the cache/checkpoint format changes, not on every CI edit.
+  CACHE_VERSION: v1
 
 jobs:
   detect:
@@ -45,6 +47,8 @@ jobs:
       qt5_version: ${{ steps.version.outputs.qt5_version }}
       qt6_deps_sha: ${{ steps.shas.outputs.qt6 }}
       qt5_deps_sha: ${{ steps.shas.outputs.qt5 }}
+      ciutil_sha: ${{ steps.shas.outputs.ciutil }}
+      deps_hash: ${{ steps.shas.outputs.deps_hash }}
       patch_hash: ${{ steps.shas.outputs.patch_hash }}
       skip: ${{ steps.release-check.outputs.skip }}
       owner_lc: ${{ steps.owner-lc.outputs.owner_lc }}
@@ -73,18 +77,41 @@ jobs:
           version="${tag#v}"
           # The same source tag builds Krita 6.x (Qt6) and 5.3.x (Qt5).
           qt5_version="5.3.${version#*.*.}"
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "qt5_version=$qt5_version" >> "$GITHUB_OUTPUT"
+          {
+            echo "tag=$tag"
+            echo "version=$version"
+            echo "qt5_version=$qt5_version"
+          } >> "$GITHUB_OUTPUT"
           echo "## Krita $tag -> Qt6: $version, Qt5: $qt5_version"
 
       - name: Resolve dependency branch heads and patch hash
         id: shas
         run: |
           set -u
-          echo "qt6=$(git ls-remote "$DEPS_UPSTREAM" refs/heads/transition.now/qt6 | cut -f1)" >> "$GITHUB_OUTPUT"
-          echo "qt5=$(git ls-remote "$DEPS_UPSTREAM" refs/heads/master | cut -f1)" >> "$GITHUB_OUTPUT"
-          echo "patch_hash=$(find krita.patch ci docker kdm -name '*.patch' -o -name '*.sh' -o -name '*.py' -o -name '*.yml' | sort | xargs sha256sum | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+          qt6=$(git ls-remote "$DEPS_UPSTREAM" refs/heads/transition.now/qt6 | cut -f1)
+          qt5=$(git ls-remote "$DEPS_UPSTREAM" refs/heads/master | cut -f1)
+          ciutil=$(git ls-remote https://github.com/KDE/krita-ci-utilities.git refs/heads/master | cut -f1)
+          # An empty sha means the branch is gone or the URL is wrong; fail
+          # here instead of poisoning every downstream cache key.
+          [ -n "$qt6" ] || { echo "::error::cannot resolve $DEPS_UPSTREAM refs/heads/transition.now/qt6"; exit 1; }
+          [ -n "$qt5" ] || { echo "::error::cannot resolve $DEPS_UPSTREAM refs/heads/master"; exit 1; }
+          [ -n "$ciutil" ] || { echo "::error::cannot resolve krita-ci-utilities master"; exit 1; }
+          {
+            echo "qt6=$qt6"
+            echo "qt5=$qt5"
+            echo "ciutil=$ciutil"
+          } >> "$GITHUB_OUTPUT"
+          # Two hashes: deps changes must not invalidate a finished Krita
+          # package, while a Krita patch change must not throw away the
+          # 18-hour dependency build.  ci/actions/*.yml is deliberately
+          # excluded; bump CACHE_VERSION when the cache layout changes.
+          deps_files_hash=$(find kdm ci/build-deps-resumable.sh ci/run-ci-build-wrapper.py docker/Dockerfile docker/build.sh -type f | sort | xargs sha256sum | sha256sum)
+          deps_hash=$(printf '%s\n%s\n%s\n' "$deps_files_hash" "$CACHE_VERSION" "$ciutil" | sha256sum | cut -c1-16)
+          krita_files_hash=$(find krita.patch ci/build-krita.sh ci/finalize-krita.sh ci/run-krita-tests.sh -type f | sort | xargs sha256sum | sha256sum)
+          {
+            echo "deps_hash=$deps_hash"
+            echo "patch_hash=$(printf '%s\n%s\n%s\n' "$deps_hash" "$krita_files_hash" "$CACHE_VERSION" | sha256sum | cut -c1-16)"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Skip when the release already exists
         id: release-check
@@ -124,7 +151,8 @@ jobs:
           deps-repo: ${{ env.DEPS_UPSTREAM }}
           deps-branch: ${{ matrix.flavor == 'qt6' && 'transition.now/qt6' || 'master' }}
           deps-sha: ${{ matrix.flavor == 'qt6' && needs.detect.outputs.qt6_deps_sha || needs.detect.outputs.qt5_deps_sha }}
-          patch-hash: ${{ needs.detect.outputs.patch_hash }}
+          ciutil-sha: ${{ needs.detect.outputs.ciutil_sha }}
+          patch-hash: ${{ needs.detect.outputs.deps_hash }}
 
   deps-2:
     needs: [detect, deps-1]
@@ -147,7 +175,8 @@ jobs:
           deps-repo: ${{ env.DEPS_UPSTREAM }}
           deps-branch: ${{ matrix.flavor == 'qt6' && 'transition.now/qt6' || 'master' }}
           deps-sha: ${{ matrix.flavor == 'qt6' && needs.detect.outputs.qt6_deps_sha || needs.detect.outputs.qt5_deps_sha }}
-          patch-hash: ${{ needs.detect.outputs.patch_hash }}
+          ciutil-sha: ${{ needs.detect.outputs.ciutil_sha }}
+          patch-hash: ${{ needs.detect.outputs.deps_hash }}
 
   deps-3:
     needs: [detect, deps-2]
@@ -170,7 +199,8 @@ jobs:
           deps-repo: ${{ env.DEPS_UPSTREAM }}
           deps-branch: ${{ matrix.flavor == 'qt6' && 'transition.now/qt6' || 'master' }}
           deps-sha: ${{ matrix.flavor == 'qt6' && needs.detect.outputs.qt6_deps_sha || needs.detect.outputs.qt5_deps_sha }}
-          patch-hash: ${{ needs.detect.outputs.patch_hash }}
+          ciutil-sha: ${{ needs.detect.outputs.ciutil_sha }}
+          patch-hash: ${{ needs.detect.outputs.deps_hash }}
 
   deps-4:
     needs: [detect, deps-3]
@@ -193,7 +223,8 @@ jobs:
           deps-repo: ${{ env.DEPS_UPSTREAM }}
           deps-branch: ${{ matrix.flavor == 'qt6' && 'transition.now/qt6' || 'master' }}
           deps-sha: ${{ matrix.flavor == 'qt6' && needs.detect.outputs.qt6_deps_sha || needs.detect.outputs.qt5_deps_sha }}
-          patch-hash: ${{ needs.detect.outputs.patch_hash }}
+          ciutil-sha: ${{ needs.detect.outputs.ciutil_sha }}
+          patch-hash: ${{ needs.detect.outputs.deps_hash }}
 
   # ---- Krita itself (resumable chain) --------------------------------------
   krita-1:
@@ -218,6 +249,7 @@ jobs:
           tag: ${{ needs.detect.outputs.tag }}
           version: ${{ matrix.flavor == 'qt6' && needs.detect.outputs.version || needs.detect.outputs.qt5_version }}
           deps-sha: ${{ matrix.flavor == 'qt6' && needs.detect.outputs.qt6_deps_sha || needs.detect.outputs.qt5_deps_sha }}
+          deps-hash: ${{ needs.detect.outputs.deps_hash }}
           patch-hash: ${{ needs.detect.outputs.patch_hash }}
 
   krita-2:
@@ -242,6 +274,7 @@ jobs:
           tag: ${{ needs.detect.outputs.tag }}
           version: ${{ matrix.flavor == 'qt6' && needs.detect.outputs.version || needs.detect.outputs.qt5_version }}
           deps-sha: ${{ matrix.flavor == 'qt6' && needs.detect.outputs.qt6_deps_sha || needs.detect.outputs.qt5_deps_sha }}
+          deps-hash: ${{ needs.detect.outputs.deps_hash }}
           patch-hash: ${{ needs.detect.outputs.patch_hash }}
 
   krita-3:
@@ -266,6 +299,7 @@ jobs:
           tag: ${{ needs.detect.outputs.tag }}
           version: ${{ matrix.flavor == 'qt6' && needs.detect.outputs.version || needs.detect.outputs.qt5_version }}
           deps-sha: ${{ matrix.flavor == 'qt6' && needs.detect.outputs.qt6_deps_sha || needs.detect.outputs.qt5_deps_sha }}
+          deps-hash: ${{ needs.detect.outputs.deps_hash }}
           patch-hash: ${{ needs.detect.outputs.patch_hash }}
 
   release:
@@ -288,19 +322,44 @@ jobs:
           TAG: ${{ needs.detect.outputs.tag }}
         run: |
           set -u
+          shopt -s nullglob
           notes="Automated arm64 Linux AppImage build of Krita \`$TAG\` (Qt6: $VERSION, Qt5: $QT5_VERSION), built with Clang/LLVM 22 against the krita-deps-management stack. ctest results are attached as JUnit XML."
           mkdir -p out
           for d in artifacts/krita-qt6-*; do
-            cp "$d"/krita-*-aarch64.AppImage "$d"/krita-*-aarch64.AppImage.zsync out/ 2>/dev/null
+            cp "$d"/krita-*-aarch64.AppImage out/ 2>/dev/null
+            for z in "$d"/krita-*-aarch64.AppImage.zsync; do cp "$z" out/; done
             [ -f "$d/ctest.xml" ] && cp "$d/ctest.xml" out/ctest-qt6.xml
             [ -f "$d/ctest.log" ] && cp "$d/ctest.log" out/ctest-qt6.log
           done
           for d in artifacts/krita-qt5-*; do
-            cp "$d"/krita-*-aarch64.AppImage "$d"/krita-*-aarch64.AppImage.zsync out/ 2>/dev/null
+            cp "$d"/krita-*-aarch64.AppImage out/ 2>/dev/null
+            for z in "$d"/krita-*-aarch64.AppImage.zsync; do cp "$z" out/; done
             [ -f "$d/ctest.xml" ] && cp "$d/ctest.xml" out/ctest-qt5.xml
             [ -f "$d/ctest.log" ] && cp "$d/ctest.log" out/ctest-qt5.log
           done
-          gh release create "v${VERSION}-arm64" \
-            --title "Krita $VERSION / $QT5_VERSION arm64 Linux" \
-            --notes "$notes" \
-            out/*
+          # Tests are uploaded as separate artifacts so a long ctest run can
+          # never block the AppImage upload.
+          for d in artifacts/krita-tests-qt6-*; do
+            [ -f "$d/ctest.xml" ] && cp "$d/ctest.xml" out/ctest-qt6.xml
+            [ -f "$d/ctest.log" ] && cp "$d/ctest.log" out/ctest-qt6.log
+          done
+          for d in artifacts/krita-tests-qt5-*; do
+            [ -f "$d/ctest.xml" ] && cp "$d/ctest.xml" out/ctest-qt5.xml
+            [ -f "$d/ctest.log" ] && cp "$d/ctest.log" out/ctest-qt5.log
+          done
+          compgen -G 'out/*.AppImage' >/dev/null || { echo "::error::no AppImage in release assets"; exit 1; }
+          release_tag="v${VERSION}-arm64"
+          if gh release view "$release_tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            # Force reruns and partial releases reuse the existing release
+            # instead of failing on "release already exists".
+            gh release upload "$release_tag" -R "$GITHUB_REPOSITORY" --clobber out/*
+            gh release edit "$release_tag" -R "$GITHUB_REPOSITORY" \
+              --title "Krita $VERSION / $QT5_VERSION arm64 Linux" \
+              --notes "$notes"
+          else
+            gh release create "$release_tag" \
+              -R "$GITHUB_REPOSITORY" \
+              --title "Krita $VERSION / $QT5_VERSION arm64 Linux" \
+              --notes "$notes" \
+              out/*
+          fi

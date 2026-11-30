@@ -1,9 +1,12 @@
-# Install Krita (Windows on ARM), run the test suite and produce the
-# distributable zip via packaging/windows/package-complete.py.
+# Install Krita (Windows on ARM) and produce the distributable zip via
+# packaging/windows/package-complete.py, or run the ctest suite.
+# The phases are separate so a slow/hanging test cannot lose an otherwise
+# finished package.
 # Must run in the same job that finished build-krita.ps1.
 #
 # usage (pwsh):
-#   ./finalize-krita.ps1
+#   ./finalize-krita.ps1 -Mode package
+#   ./finalize-krita.ps1 -Mode test
 #
 # Required environment:
 #   KRITACI_KRITA_DIR   patched krita source checkout
@@ -14,6 +17,11 @@
 #                       build for aarch64, see README)
 # Optional:
 #   KRITACI_BASE        scratch root (default D:\ci)
+param(
+    [ValidateSet('package', 'test')]
+    [string]$Mode = 'package'
+)
+
 $ErrorActionPreference = 'Continue'
 $base = if ($env:KRITACI_BASE) { $env:KRITACI_BASE } else { 'D:\ci' }
 $src = $env:KRITACI_KRITA_DIR
@@ -24,6 +32,18 @@ $install = Join-Path $base 'install-win'
 $bdir = Join-Path $base 'krita-build-win\_build'
 $state = Join-Path $base 'state-krita-win'
 New-Item -ItemType Directory -Force -Path $state, $results | Out-Null
+
+if ($Mode -eq 'test') {
+    # --- tests (non-fatal) -----------------------------------------------------
+    Set-Location $bdir
+    Write-Host '## ctest'
+    & cmd /c 'ctest -j 4 --output-on-failure --timeout 300 --output-junit "%KRITACI_RESULTS%\ctest.xml"' > (Join-Path $state 'ctest.log') 2>&1
+    Write-Host "## ctest exit: $LASTEXITCODE (see ctest.log)"
+    Select-String -Path (Join-Path $state 'ctest.log') -Pattern 'tests passed|tests failed' | Select-Object -Last 2
+    Copy-Item (Join-Path $state 'ctest.log') (Join-Path $results 'ctest.log') -Force
+    Write-Host "## Test results: $((Get-ChildItem $results | ForEach-Object Name) -join ' ')"
+    exit 0
+}
 
 # --- icons workaround ---------------------------------------------------------
 # ext_icoutils is disabled for aarch64, so the .ico files cannot be generated
@@ -48,12 +68,6 @@ if ($LASTEXITCODE -ne 0) {
     Write-Host '## install failed'; exit 1
 }
 
-# --- tests (non-fatal) -----------------------------------------------------------
-Write-Host '## ctest'
-& cmd /c 'ctest -j 4 --output-on-failure --timeout 300 --output-junit "%KRITACI_RESULTS%\ctest.xml"' > (Join-Path $state 'ctest.log') 2>&1
-Write-Host "## ctest exit: $LASTEXITCODE (see ctest.log)"
-Select-String -Path (Join-Path $state 'ctest.log') -Pattern 'tests passed|tests failed' | Select-Object -Last 2
-
 # --- packaging -------------------------------------------------------------------
 Write-Host '## package-complete.py'
 $pkgOut = Join-Path $base 'package'
@@ -67,5 +81,4 @@ if ($LASTEXITCODE -ne 0) {
     Write-Host '## packaging failed'; exit 1
 }
 Get-ChildItem $pkgOut -Filter '*.zip' | Copy-Item -Destination $results -Force
-Copy-Item (Join-Path $state 'ctest.log') (Join-Path $results 'ctest.log') -Force
-Write-Host "## Finalized: $((Get-ChildItem $results | ForEach-Object Name) -join ' ')"
+Write-Host "## Packaged: $((Get-ChildItem $results | ForEach-Object Name) -join ' ')"
