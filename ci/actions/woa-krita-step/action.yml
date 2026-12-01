@@ -57,6 +57,13 @@ runs:
         restore-keys: |
           deps-win-${{ inputs.deps-sha }}-${{ inputs.deps-hash }}-
 
+    - name: Download dependency stack
+      uses: actions/download-artifact@v4
+      with:
+        name: deps-win-${{ github.run_id }}
+        path: D:/ci
+      continue-on-error: true
+
     - name: Check dependency stack
       shell: pwsh
       run: |

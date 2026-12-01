@@ -35,7 +35,9 @@ mkdir -p "$state" "$ccache"
 export CC=clang-22
 export CXX=clang++-22
 export CCACHE_DIR="$ccache"
-export CCACHE_MAXSIZE=6G
+# Two flavors share the repository's 10 GB cache quota; 3G each leaves
+# room for the dependency caches and test/package results.
+export CCACHE_MAXSIZE=3G
 export CCACHE_BASEDIR="$base"
 export LD_LIBRARY_PATH="$install/lib:$install/lib/aarch64-linux-gnu"
 export PATH="$install/bin:$PATH"

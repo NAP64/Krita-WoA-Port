@@ -209,11 +209,20 @@ runs:
         }
 
     - name: Build dependency stack
+      id: build
       shell: pwsh
       run: |
+        if (Test-Path D:\ci\state-win\COMPLETE) {
+          'already=true' >> $env:GITHUB_OUTPUT
+          Write-Host '## Already complete'
+          exit 0
+        }
         $env:KRITACI_DEPS_DIR = 'D:\ci\deps-win'
         $env:KRITACI_CI_UTIL_DIR = 'D:\ci\ci-utilities-win'
         $env:KRITACI_BASE = 'D:\ci'
+        # setup-env.py appends '..\ci-utilities'; our checkout is
+        # 'ci-utilities-win', so make the components package importable.
+        $env:PYTHONPATH = 'D:\ci\ci-utilities-win'
         # PATH additions per README step 2 (llvm-mingw + ninja + ccache)
         $lm = 'D:\ci\tools\llvm-mingw'
         $env:PATH = "$lm\bin;$lm\aarch64-w64-mingw32\bin;D:\ci\tools\ccache;$env:PATH"
@@ -236,8 +245,27 @@ runs:
         & $env:GITHUB_WORKSPACE\ci\build-deps-resumable.ps1 -Budget ${{ inputs.budget }}
         $rc = $LASTEXITCODE
         if ($rc -eq 75) { Write-Host '::notice::Dependency budget exhausted, continuing in the next job'; exit 0 }
-        if ($rc -ne 0) { Write-Host "::error::dependency build failed (rc=$rc); see the Build dependency stack output" }
+        if ($rc -ne 0) {
+          Write-Host "::error::dependency build failed (rc=$rc); see the Build dependency stack output"
+        } else {
+          'completed=true' >> $env:GITHUB_OUTPUT
+        }
         exit $rc
+
+    # The Actions cache quota can evict the multi-GB install when the Krita
+    # caches compete for it; keep a run-scoped artifact for the Krita jobs.
+    - name: Upload completed dependency stack
+      if: steps.build.outputs.completed == 'true'
+      uses: actions/upload-artifact@v4
+      with:
+        name: deps-win-${{ github.run_id }}
+        path: |
+          D:/ci/install-win
+          D:/ci/state-win
+          D:/ci/downloads-win
+          D:/ci/tools
+          D:/ci/PythonEnv
+        if-no-files-found: error
 
     - name: Save checkpoint
       uses: actions/cache/save@v4

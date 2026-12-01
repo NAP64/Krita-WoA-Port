@@ -52,6 +52,13 @@ runs:
         restore-keys: |
           deps-${{ inputs.flavor }}-${{ inputs.deps-sha }}-${{ inputs.deps-hash }}-
 
+    - name: Download dependency stack
+      uses: actions/download-artifact@v4
+      with:
+        name: deps-${{ inputs.flavor }}-${{ github.run_id }}
+        path: /ci
+      continue-on-error: true
+
     - name: Check dependency stack
       shell: bash
       run: |

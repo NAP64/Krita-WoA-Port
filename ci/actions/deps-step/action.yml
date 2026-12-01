@@ -126,6 +126,7 @@ runs:
         set -u
         if [ -f "/ci/state-${{ inputs.flavor }}/COMPLETE" ]; then
           echo "rc=0" >> "$GITHUB_OUTPUT"
+          echo "already=true" >> "$GITHUB_OUTPUT"
           echo "## Already complete"
           exit 0
         fi
@@ -140,8 +141,24 @@ runs:
         fi
         if [ $rc -ne 0 ]; then
           echo "::error::dependency build failed (rc=$rc); see the Build dependency stack output"
+        else
+          echo "completed=true" >> "$GITHUB_OUTPUT"
         fi
         exit $rc
+
+    # The Actions cache can evict a multi-GB dependency stack when both
+    # flavors and the Krita caches compete for the repository's 10 GB quota.
+    # Keep a run-scoped artifact as the reliable hand-off to the Krita jobs.
+    - name: Upload completed dependency stack
+      if: steps.build.outputs.completed == 'true'
+      uses: actions/upload-artifact@v4
+      with:
+        name: deps-${{ inputs.flavor }}-${{ github.run_id }}
+        path: |
+          /ci/install-${{ inputs.flavor }}
+          /ci/state-${{ inputs.flavor }}
+          /ci/downloads-${{ inputs.flavor }}
+        if-no-files-found: error
 
     - name: Save checkpoint
       if: steps.build.outcome == 'success'

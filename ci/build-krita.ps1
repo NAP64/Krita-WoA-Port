@@ -35,7 +35,7 @@ if ((Test-Path (Join-Path $state 'BUILT')) -and (Test-Path (Join-Path $build '_b
 }
 
 $env:CCACHE_DIR = $ccache
-$env:CCACHE_MAXSIZE = '6G'
+$env:CCACHE_MAXSIZE = '3G'
 $env:CCACHE_BASEDIR = $base
 $ccacheCmd = Get-Command ccache -ErrorAction SilentlyContinue
 if (-not $ccacheCmd) {
