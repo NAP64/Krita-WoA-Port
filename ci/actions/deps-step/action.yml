@@ -150,7 +150,11 @@ runs:
     # flavors and the Krita caches compete for the repository's 10 GB quota.
     # Keep a run-scoped artifact as the reliable hand-off to the Krita jobs.
     - name: Upload completed dependency stack
-      if: steps.build.outputs.completed == 'true'
+      # The first job must also upload when it restored an already-COMPLETE
+      # cache; otherwise the artifact is missing and the cache can be evicted
+      # before the Krita job starts.  Later chain jobs skip to avoid a
+      # duplicate artifact name.
+      if: steps.build.outputs.completed == 'true' || (steps.build.outputs.already == 'true' && inputs.attempt == '1')
       uses: actions/upload-artifact@v4
       with:
         name: deps-${{ inputs.flavor }}-${{ github.run_id }}

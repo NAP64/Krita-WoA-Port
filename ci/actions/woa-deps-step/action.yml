@@ -227,11 +227,22 @@ runs:
         $lm = 'D:\ci\tools\llvm-mingw'
         $env:PATH = "$lm\bin;$lm\aarch64-w64-mingw32\bin;D:\ci\tools\ccache;$env:PATH"
         $env:LLVM_INSTALL_DIR = $lm
-        # Create the CI PythonEnv once (setup-env.py from the deps checkout)
+        # Create the CI PythonEnv once (setup-env.py from the deps checkout).
+        # setup-env.py expects the venv's activate.bat to already exist; it
+        # only writes base-env.bat, so create the venv first.
         if (-not (Test-Path D:\ci\PythonEnv\Scripts\base-env.bat)) {
           Set-Location D:\ci
+          python -m venv D:\ci\PythonEnv
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host '::error::failed to create D:\ci\PythonEnv'
+            exit 1
+          }
           python "$env:KRITACI_DEPS_DIR\tools\setup-env.py" -d -v PythonEnv `
             -p "$lm\bin" -p "$lm\aarch64-w64-mingw32\bin"
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host '::error::setup-env.py failed'
+            exit 1
+          }
         }
         # Import the environment produced by base-env.bat
         $envDump = cmd /c "call D:\ci\PythonEnv\Scripts\base-env.bat >nul 2>&1 && set"
@@ -255,7 +266,9 @@ runs:
     # The Actions cache quota can evict the multi-GB install when the Krita
     # caches compete for it; keep a run-scoped artifact for the Krita jobs.
     - name: Upload completed dependency stack
-      if: steps.build.outputs.completed == 'true'
+      # Also upload when the first job restored an already-COMPLETE cache;
+      # later chain jobs skip so the artifact name stays unique.
+      if: steps.build.outputs.completed == 'true' || (steps.build.outputs.already == 'true' && inputs.attempt == '1')
       uses: actions/upload-artifact@v4
       with:
         name: deps-win-${{ github.run_id }}
