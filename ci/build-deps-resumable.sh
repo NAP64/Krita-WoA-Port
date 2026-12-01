@@ -128,7 +128,9 @@ rc=$?
 kill "$watchdog" 2>/dev/null
 wait "$watchdog" 2>/dev/null
 
-tail -n 40 "$log"
+echo "## Last errors from $log:"
+grep -n -i -E 'error|failed|not found|No such' "$log" | tail -n 40 || true
+tail -n 200 "$log"
 
 if [ "$rc" -eq 0 ]; then
     touch "$state/COMPLETE"

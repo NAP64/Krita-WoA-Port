@@ -184,13 +184,23 @@ runs:
           Set-Location D:\ci\src-openssl
           git init -q .; git -c core.autocrlf=false apply "$env:GITHUB_WORKSPACE\openssl.patch"
         }
-        $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-        $vs = & $vswhere -latest -version '[17.0,18.0)' -property installationPath
-        if (-not $vs) { $vs = & $vswhere -latest -property installationPath }
         Set-Location D:\ci\src-openssl
-        cmd /c "call `"$vs\VC\Auxiliary\Build\VsDevCmd.bat`" -arch=amd64_arm64 -host_arch=x64 && perl Configure VC-WIN64-ARM --prefix=D:\ci\install-win --openssldir=D:\ci\install-win\ssl && nmake && nmake install"
+        # The woa-deps-* jobs run ilammy/msvc-dev-cmd with arch: arm64
+        # before this action (the same pattern Microsoft's DirectX arm64
+        # workflows use), so cl/nmake are already in the environment.
+        & perl Configure VC-WIN64-ARM --prefix=D:\ci\install-win --openssldir=D:\ci\install-win\ssl
         if ($LASTEXITCODE -ne 0) {
-          Write-Host '::error::OpenSSL build failed (VS toolset / Perl / nmake)'
+          Write-Host '::error::OpenSSL Configure failed'
+          exit 1
+        }
+        & nmake
+        if ($LASTEXITCODE -ne 0) {
+          Write-Host '::error::OpenSSL nmake failed'
+          exit 1
+        }
+        & nmake install
+        if ($LASTEXITCODE -ne 0) {
+          Write-Host '::error::OpenSSL nmake install failed'
           exit 1
         }
         # llvm-mingw links against import libraries named *.dll.a (README step 4)

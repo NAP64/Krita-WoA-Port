@@ -157,6 +157,11 @@ jobs:
     name: WoA deps (1/4)
     steps:
       - uses: actions/checkout@v4
+      # Same pattern as Microsoft DirectXMath/DirectXTK arm64 workflows:
+      # windows-11-arm + ilammy/msvc-dev-cmd with arch: arm64.
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+        with:
+          arch: arm64
       - uses: ./ci/actions/woa-deps-step
         with:
           attempt: '1'
@@ -175,6 +180,11 @@ jobs:
     name: WoA deps (2/4)
     steps:
       - uses: actions/checkout@v4
+      # Same pattern as Microsoft DirectXMath/DirectXTK arm64 workflows:
+      # windows-11-arm + ilammy/msvc-dev-cmd with arch: arm64.
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+        with:
+          arch: arm64
       - uses: ./ci/actions/woa-deps-step
         with:
           attempt: '2'
@@ -193,6 +203,11 @@ jobs:
     name: WoA deps (3/4)
     steps:
       - uses: actions/checkout@v4
+      # Same pattern as Microsoft DirectXMath/DirectXTK arm64 workflows:
+      # windows-11-arm + ilammy/msvc-dev-cmd with arch: arm64.
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+        with:
+          arch: arm64
       - uses: ./ci/actions/woa-deps-step
         with:
           attempt: '3'
@@ -211,6 +226,11 @@ jobs:
     name: WoA deps (4/4)
     steps:
       - uses: actions/checkout@v4
+      # Same pattern as Microsoft DirectXMath/DirectXTK arm64 workflows:
+      # windows-11-arm + ilammy/msvc-dev-cmd with arch: arm64.
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+        with:
+          arch: arm64
       - uses: ./ci/actions/woa-deps-step
         with:
           attempt: '4'

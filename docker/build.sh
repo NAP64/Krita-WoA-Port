@@ -16,6 +16,15 @@ echo "deb [signed-by=/usr/share/keyrings/llvm-archive-keyring.gpg] https://apt.l
 apt-get update --error-on=any
 apt-get install -y clang-22 lld-22 llvm-22 llvm-22-dev llvm-22-linker-tools libomp-22-dev
 
+# apt.llvm.org ships only versioned binaries, but build systems expect the
+# standard unversioned names: Qt5's linux-clang mkspec hardcodes
+# QMAKE_CXX = clang++ and its configure bootstrap invokes it before any
+# command-line compiler overrides take effect (this is what the clang
+# meta-package provides on normal installs and on the local build host).
+for tool in clang clang++ clang-cpp lld ld.lld lld-link llvm-config llvm-ar llvm-nm wasm-ld; do
+    update-alternatives --install /usr/bin/$tool $tool /usr/bin/${tool}-22 100
+done
+
 apt-get update --error-on=any
 apt-get install -y cargo rustc
 
