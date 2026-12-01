@@ -99,7 +99,8 @@ echo "## Building $flavor dependency stack (budget ${budget}s), log: $log"
 cd "$deps" || exit 1
 pidfile="$state/seed.pid"
 rm -f "$pidfile"
-log_lines_before=$(wc -l < "$log" 2>/dev/null || echo 0)
+touch "$log"
+log_lines_before=$(wc -l < "$log")
 setsid --wait bash -c "echo \$\$ > '$pidfile'; exec python3 '$util/seed-package-registry.py' \
     --seed-file latest/krita-deps.yml \
     --platform '$platform' \

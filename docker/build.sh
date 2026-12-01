@@ -14,7 +14,7 @@ add-apt-repository -y ppa:ubuntu-toolchain-r/test
 wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | gpg --dearmor -o /usr/share/keyrings/llvm-archive-keyring.gpg
 echo "deb [signed-by=/usr/share/keyrings/llvm-archive-keyring.gpg] https://apt.llvm.org/jammy/ llvm-toolchain-jammy-22 main" > /etc/apt/sources.list.d/llvm.list
 apt-get update --error-on=any
-apt-get install -y clang-22 lld-22 llvm-22 llvm-22-dev llvm-22-linker-tools
+apt-get install -y clang-22 lld-22 llvm-22 llvm-22-dev llvm-22-linker-tools libomp-22-dev
 
 apt-get update --error-on=any
 apt-get install -y cargo rustc

@@ -188,7 +188,7 @@ runs:
         $vs = & $vswhere -latest -version '[17.0,18.0)' -property installationPath
         if (-not $vs) { $vs = & $vswhere -latest -property installationPath }
         Set-Location D:\ci\src-openssl
-        cmd /c "`"$vs\VC\Auxiliary\Build\VsDevCmd.bat`" -arch=amd64_arm64 -host_arch=x64 && perl Configure VC-WIN64-ARM --prefix=D:\ci\install-win --openssldir=D:\ci\install-win\ssl && nmake && nmake install"
+        cmd /c "call `"$vs\VC\Auxiliary\Build\VsDevCmd.bat`" -arch=amd64_arm64 -host_arch=x64 && perl Configure VC-WIN64-ARM --prefix=D:\ci\install-win --openssldir=D:\ci\install-win\ssl && nmake && nmake install"
         if ($LASTEXITCODE -ne 0) {
           Write-Host '::error::OpenSSL build failed (VS toolset / Perl / nmake)'
           exit 1
