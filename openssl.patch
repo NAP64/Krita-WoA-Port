@@ -7,7 +7,7 @@ index f815a09b23..864490bd83 100644
          CFLAGS           => add(picker(debug   => '/Od',
                                         release => '/O2')),
 -        cflags           => add(picker(default => '/Gs0 /GF /Gy',
-+        cflags           => add(picker(default => '/GF /Gy',#/Gs0 
++        cflags           => add(picker(default => '/GF /Gy',#/Gs0
                                         debug   =>
                                         sub {
                                             ($disabled{shared} ? "" : "/MDd");

@@ -185,10 +185,14 @@ runs:
           git init -q .; git -c core.autocrlf=false apply "$env:GITHUB_WORKSPACE\openssl.patch"
         }
         $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-        $vs = & $vswhere -latest -property installationPath
+        $vs = & $vswhere -latest -version '[17.0,18.0)' -property installationPath
+        if (-not $vs) { $vs = & $vswhere -latest -property installationPath }
         Set-Location D:\ci\src-openssl
         cmd /c "`"$vs\VC\Auxiliary\Build\VsDevCmd.bat`" -arch=amd64_arm64 -host_arch=x64 && perl Configure VC-WIN64-ARM --prefix=D:\ci\install-win --openssldir=D:\ci\install-win\ssl && nmake && nmake install"
-        if ($LASTEXITCODE -ne 0) { exit 1 }
+        if ($LASTEXITCODE -ne 0) {
+          Write-Host '::error::OpenSSL build failed (VS toolset / Perl / nmake)'
+          exit 1
+        }
         # llvm-mingw links against import libraries named *.dll.a (README step 4)
         Get-ChildItem D:\ci\install-win\lib\*.lib | ForEach-Object {
           Copy-Item $_.FullName ($_.FullName -replace '\.lib$', '.dll.a')
@@ -222,6 +226,7 @@ runs:
         & $env:GITHUB_WORKSPACE\ci\build-deps-resumable.ps1 -Budget ${{ inputs.budget }}
         $rc = $LASTEXITCODE
         if ($rc -eq 75) { Write-Host '::notice::Dependency budget exhausted, continuing in the next job'; exit 0 }
+        if ($rc -ne 0) { Write-Host "::error::dependency build failed (rc=$rc); see the Build dependency stack output" }
         exit $rc
 
     - name: Save checkpoint

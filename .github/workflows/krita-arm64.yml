@@ -34,7 +34,7 @@ concurrency:
 
 env:
   KRITA_UPSTREAM: https://invent.kde.org/graphics/krita.git
-  DEPS_UPSTREAM: https://invent.kde.org/packaging/krita-deps-management.git
+  DEPS_UPSTREAM: https://github.com/KDE/krita-deps-management.git
   # Bump this when the cache/checkpoint format changes, not on every CI edit.
   CACHE_VERSION: v1
 

@@ -57,7 +57,10 @@ runs:
         set -u
         mkdir -p /ci
         if [ ! -d /ci/deps-${{ inputs.flavor }} ]; then
-          git clone --depth 1 --branch '${{ inputs.deps-branch }}' '${{ inputs.deps-repo }}' /ci/deps-${{ inputs.flavor }}
+          if ! git clone --depth 1 --branch '${{ inputs.deps-branch }}' '${{ inputs.deps-repo }}' /ci/deps-${{ inputs.flavor }}; then
+            echo "::error::failed to clone ${{ inputs.deps-repo }} (${{ inputs.deps-branch }})"
+            exit 1
+          fi
           # The cache key uses the branch head resolved by detect; pin the
           # actual checkout to that SHA so a moving branch cannot mix code
           # with an install tree built from a different revision.
@@ -73,7 +76,10 @@ runs:
         if [ ! -d /ci/ci-utilities-${{ inputs.flavor }} ]; then
           # NOTE: --branch master is required: the repository default HEAD
           # points at a stale feature branch (kazakov/merge-dirs).
-          git clone --depth 1 --branch master https://github.com/KDE/krita-ci-utilities.git /ci/ci-utilities-${{ inputs.flavor }}
+          if ! git clone --depth 1 --branch master https://github.com/KDE/krita-ci-utilities.git /ci/ci-utilities-${{ inputs.flavor }}; then
+            echo "::error::failed to clone krita-ci-utilities"
+            exit 1
+          fi
           actual=$(git -C /ci/ci-utilities-${{ inputs.flavor }} rev-parse HEAD)
           if [ "$actual" != '${{ inputs.ciutil-sha }}' ]; then
             if ! git -C /ci/ci-utilities-${{ inputs.flavor }} fetch --depth 1 origin '${{ inputs.ciutil-sha }}'; then
@@ -131,6 +137,9 @@ runs:
         if [ $rc -eq 75 ]; then
           echo "::notice::Dependency budget exhausted, continuing in the next job"
           exit 0
+        fi
+        if [ $rc -ne 0 ]; then
+          echo "::error::dependency build failed (rc=$rc); see the Build dependency stack output"
         fi
         exit $rc
 
