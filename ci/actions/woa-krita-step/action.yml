@@ -127,57 +127,50 @@ runs:
           exit 1
         }
 
+    # From here on the KDE/Krita build environment must be activated in cmd
+    # (base-env.bat is a batch script); PowerShell only wraps the .ps1 files.
     - name: Build Krita
       id: build
       if: steps.check.outputs.done != 'true'
-      shell: pwsh
+      shell: cmd
       run: |
-        if (-not (Test-Path D:\ci\PythonEnv\Scripts\base-env.bat)) {
-          Write-Host '::error::D:\ci\PythonEnv is missing; the dependency checkpoint is incomplete'
-          exit 1
-        }
-        $envDump = cmd /c "call D:\ci\PythonEnv\Scripts\base-env.bat >nul 2>&1 && set"
-        foreach ($line in $envDump) {
-          if ($line -match '^(.*?)=(.*)$') { Set-Item -Force -Path "Env:$($matches[1])" -Value $matches[2] }
-        }
-        $lm = 'D:\ci\tools\llvm-mingw'
-        $env:PATH = "$lm\bin;$lm\aarch64-w64-mingw32\bin;D:\ci\tools\ccache;D:\ci\install-win\bin;D:\ci\install-win\lib;$env:PATH"
-        $env:PYTHONPATH = 'D:\ci\install-win\lib\site-packages'
-        $env:LLVM_INSTALL_DIR = $lm
-        $env:KRITACI_KRITA_DIR = 'D:\ci\krita-win'
-        $env:KRITACI_VERSION = '${{ inputs.version }}'
-        $env:KRITACI_BASE = 'D:\ci'
-        & $env:GITHUB_WORKSPACE\ci\build-krita.ps1 -Budget ${{ inputs.budget }}
-        $rc = $LASTEXITCODE
-        "rc=$rc" >> $env:GITHUB_OUTPUT
-        if ($rc -eq 75) { Write-Host '::notice::Compilation budget exhausted, continuing in the next job'; exit 0 }
-        exit $rc
+        @echo off
+        call D:\ci\PythonEnv\Scripts\base-env.bat
+        if errorlevel 1 exit /b 1
+        set "PATH=D:\ci\tools\llvm-mingw\bin;D:\ci\tools\llvm-mingw\aarch64-w64-mingw32\bin;D:\ci\tools\ccache;D:\ci\install-win\bin;D:\ci\install-win\lib;%PATH%"
+        set "PYTHONPATH=D:\ci\install-win\lib\site-packages"
+        set "LLVM_INSTALL_DIR=D:\ci\tools\llvm-mingw"
+        set "KRITACI_KRITA_DIR=D:\ci\krita-win"
+        set "KRITACI_VERSION=${{ inputs.version }}"
+        set "KRITACI_BASE=D:\ci"
+        pwsh -NoProfile -ExecutionPolicy Bypass -File "%GITHUB_WORKSPACE%\ci\build-krita.ps1" -Budget ${{ inputs.budget }}
+        set "rc=%ERRORLEVEL%"
+        echo rc=%rc%>>"%GITHUB_OUTPUT%"
+        if "%rc%"=="75" (
+          echo ::notice::Compilation budget exhausted, continuing in the next job
+          exit /b 0
+        )
+        exit /b %rc%
 
     - name: Install and package
       id: package
       if: steps.check.outputs.done != 'true' && steps.build.outputs.rc == '0'
-      shell: pwsh
+      shell: cmd
       run: |
-        if (-not (Test-Path D:\ci\PythonEnv\Scripts\base-env.bat)) {
-          Write-Host '::error::D:\ci\PythonEnv is missing; the dependency checkpoint is incomplete'
-          exit 1
-        }
-        $envDump = cmd /c "call D:\ci\PythonEnv\Scripts\base-env.bat >nul 2>&1 && set"
-        foreach ($line in $envDump) {
-          if ($line -match '^(.*?)=(.*)$') { Set-Item -Force -Path "Env:$($matches[1])" -Value $matches[2] }
-        }
-        $lm = 'D:\ci\tools\llvm-mingw'
-        $env:PATH = "$lm\bin;$lm\aarch64-w64-mingw32\bin;D:\ci\tools\ccache;D:\ci\install-win\bin;D:\ci\install-win\lib;$env:PATH"
-        $env:PYTHONPATH = 'D:\ci\install-win\lib\site-packages'
-        $env:LLVM_INSTALL_DIR = $lm
-        $env:KRITACI_KRITA_DIR = 'D:\ci\krita-win'
-        $env:KRITACI_VERSION = '${{ inputs.version }}'
-        $env:KRITACI_BASE = 'D:\ci'
-        $env:KRITACI_RESULTS = 'D:\ci\results-win'
-        $env:KRITACI_ICO_ZIP = '${{ inputs.ico-zip-url }}'
-        & $env:GITHUB_WORKSPACE\ci\finalize-krita.ps1 -Mode package
-        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-        New-Item -ItemType File -Force -Path D:\ci\state-krita-win\FINALIZED | Out-Null
+        @echo off
+        call D:\ci\PythonEnv\Scripts\base-env.bat
+        if errorlevel 1 exit /b 1
+        set "PATH=D:\ci\tools\llvm-mingw\bin;D:\ci\tools\llvm-mingw\aarch64-w64-mingw32\bin;D:\ci\tools\ccache;D:\ci\install-win\bin;D:\ci\install-win\lib;%PATH%"
+        set "PYTHONPATH=D:\ci\install-win\lib\site-packages"
+        set "LLVM_INSTALL_DIR=D:\ci\tools\llvm-mingw"
+        set "KRITACI_KRITA_DIR=D:\ci\krita-win"
+        set "KRITACI_VERSION=${{ inputs.version }}"
+        set "KRITACI_BASE=D:\ci"
+        set "KRITACI_RESULTS=D:\ci\results-win"
+        set "KRITACI_ICO_ZIP=${{ inputs.ico-zip-url }}"
+        pwsh -NoProfile -ExecutionPolicy Bypass -File "%GITHUB_WORKSPACE%\ci\finalize-krita.ps1" -Mode package
+        if errorlevel 1 exit /b %ERRORLEVEL%
+        echo. > D:\ci\state-krita-win\FINALIZED
 
     - name: Upload package
       if: (steps.check.outputs.done != 'true' && steps.package.outcome == 'success') || steps.check.outputs.done == 'true'
@@ -192,13 +185,17 @@ runs:
       id: test
       if: steps.check.outputs.done != 'true' && steps.package.outcome == 'success'
       continue-on-error: true
-      shell: pwsh
+      shell: cmd
       run: |
-        $env:PATH = "D:\ci\install-win\bin;D:\ci\install-win\lib;$env:PATH"
-        $env:PYTHONPATH = 'D:\ci\install-win\lib\site-packages'
-        $env:KRITACI_BASE = 'D:\ci'
-        $env:KRITACI_RESULTS = 'D:\ci\results-win'
-        & $env:GITHUB_WORKSPACE\ci\finalize-krita.ps1 -Mode test
+        @echo off
+        call D:\ci\PythonEnv\Scripts\base-env.bat
+        if errorlevel 1 exit /b 1
+        set "PATH=D:\ci\install-win\bin;D:\ci\install-win\lib;%PATH%"
+        set "PYTHONPATH=D:\ci\install-win\lib\site-packages"
+        set "KRITACI_BASE=D:\ci"
+        set "KRITACI_RESULTS=D:\ci\results-win"
+        pwsh -NoProfile -ExecutionPolicy Bypass -File "%GITHUB_WORKSPACE%\ci\finalize-krita.ps1" -Mode test
+        exit /b %ERRORLEVEL%
 
     - name: Upload test results
       if: always() && (steps.test.outcome == 'success' || steps.test.outcome == 'failure' || steps.check.outputs.done == 'true')

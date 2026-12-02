@@ -208,72 +208,63 @@ runs:
           Copy-Item $_.FullName ($_.FullName -replace '\.lib$', '.dll.a')
         }
 
+    # The whole Krita deps build environment starts at PythonEnv and must be
+    # prepared/run in cmd, not PowerShell.
+    - name: Prepare Python environment
+      shell: cmd
+      run: |
+        @echo off
+        set "KRITACI_DEPS_DIR=D:\ci\deps-win"
+        set "KRITACI_CI_UTIL_DIR=D:\ci\ci-utilities-win"
+        set "KRITACI_BASE=D:\ci"
+        rem setup-env.py appends '..\ci-utilities'; our checkout is
+        rem 'ci-utilities-win', so make the components package importable.
+        set "PYTHONPATH=D:\ci\ci-utilities-win"
+        set "lm=D:\ci\tools\llvm-mingw"
+        if exist D:\ci\PythonEnv\Scripts\base-env.bat exit /b 0
+        cd /d D:\ci
+        python -m venv D:\ci\PythonEnv
+        if errorlevel 1 exit /b 1
+        rem Install the dependency stack's own requirements, which include
+        rem PyYAML; setup-env.py -d runs generate-deps-file.py in this venv.
+        D:\ci\PythonEnv\Scripts\python.exe -m pip install --upgrade pip
+        if errorlevel 1 exit /b 1
+        D:\ci\PythonEnv\Scripts\python.exe -m pip install -r D:\ci\deps-win\requirements.txt
+        if errorlevel 1 exit /b 1
+        python D:\ci\deps-win\tools\setup-env.py -d -v PythonEnv -p "%lm%\bin" -p "%lm%\aarch64-w64-mingw32\bin"
+        if errorlevel 1 exit /b 1
+        exit /b 0
+
     - name: Build dependency stack
       id: build
-      shell: pwsh
+      shell: cmd
       run: |
-        if (Test-Path D:\ci\state-win\COMPLETE) {
-          'already=true' >> $env:GITHUB_OUTPUT
-          Write-Host '## Already complete'
-          exit 0
-        }
-        $env:KRITACI_DEPS_DIR = 'D:\ci\deps-win'
-        $env:KRITACI_CI_UTIL_DIR = 'D:\ci\ci-utilities-win'
-        $env:KRITACI_BASE = 'D:\ci'
-        # setup-env.py appends '..\ci-utilities'; our checkout is
-        # 'ci-utilities-win', so make the components package importable.
-        $env:PYTHONPATH = 'D:\ci\ci-utilities-win'
-        # PATH additions per README step 2 (llvm-mingw + ninja + ccache)
-        $lm = 'D:\ci\tools\llvm-mingw'
-        $env:PATH = "$lm\bin;$lm\aarch64-w64-mingw32\bin;D:\ci\tools\ccache;$env:PATH"
-        $env:LLVM_INSTALL_DIR = $lm
-        # Create the CI PythonEnv once (setup-env.py from the deps checkout).
-        # setup-env.py expects the venv's activate.bat to already exist; it
-        # only writes base-env.bat, so create the venv first.
-        if (-not (Test-Path D:\ci\PythonEnv\Scripts\base-env.bat)) {
-          Set-Location D:\ci
-          python -m venv D:\ci\PythonEnv
-          if ($LASTEXITCODE -ne 0) {
-            Write-Host '::error::failed to create D:\ci\PythonEnv'
-            exit 1
-          }
-          # setup-env.py -d runs generate-deps-file.py inside the venv, which
-          # needs PyYAML and the other ci-utilities requirements.
-          & D:\ci\PythonEnv\Scripts\python.exe -m pip install --upgrade pip
-          if ($LASTEXITCODE -ne 0) {
-            Write-Host '::error::failed to upgrade pip in PythonEnv'
-            exit 1
-          }
-          & D:\ci\PythonEnv\Scripts\python.exe -m pip install -r D:\ci\ci-utilities-win\requirements-windows.txt
-          if ($LASTEXITCODE -ne 0) {
-            Write-Host '::error::failed to install PythonEnv requirements'
-            exit 1
-          }
-          python "$env:KRITACI_DEPS_DIR\tools\setup-env.py" -d -v PythonEnv `
-            -p "$lm\bin" -p "$lm\aarch64-w64-mingw32\bin"
-          if ($LASTEXITCODE -ne 0) {
-            Write-Host '::error::setup-env.py failed'
-            exit 1
-          }
-        }
-        # Import the environment produced by base-env.bat
-        $envDump = cmd /c "call D:\ci\PythonEnv\Scripts\base-env.bat >nul 2>&1 && set"
-        foreach ($line in $envDump) {
-          if ($line -match '^(.*?)=(.*)$') { Set-Item -Force -Path "Env:$($matches[1])" -Value $matches[2] }
-        }
-        # base-env.bat replaces PATH; re-prepend the toolchain and ccache so
-        # run-ci-build.py actually finds them.
-        $env:PATH = "$lm\bin;$lm\aarch64-w64-mingw32\bin;D:\ci\tools\ccache;$env:PATH"
-        $env:LLVM_INSTALL_DIR = $lm
-        & $env:GITHUB_WORKSPACE\ci\build-deps-resumable.ps1 -Budget ${{ inputs.budget }}
-        $rc = $LASTEXITCODE
-        if ($rc -eq 75) { Write-Host '::notice::Dependency budget exhausted, continuing in the next job'; exit 0 }
-        if ($rc -ne 0) {
-          Write-Host "::error::dependency build failed (rc=$rc); see the Build dependency stack output"
-        } else {
-          'completed=true' >> $env:GITHUB_OUTPUT
-        }
-        exit $rc
+        @echo off
+        if exist D:\ci\state-win\COMPLETE (
+          echo already=true>>"%GITHUB_OUTPUT%"
+          echo ## Already complete
+          exit /b 0
+        )
+        call D:\ci\PythonEnv\Scripts\base-env.bat
+        if errorlevel 1 exit /b 1
+        set "PYTHONPATH=D:\ci\ci-utilities-win"
+        set "PATH=D:\ci\tools\llvm-mingw\bin;D:\ci\tools\llvm-mingw\aarch64-w64-mingw32\bin;D:\ci\tools\ccache;%PATH%"
+        set "LLVM_INSTALL_DIR=D:\ci\tools\llvm-mingw"
+        set "KRITACI_DEPS_DIR=D:\ci\deps-win"
+        set "KRITACI_CI_UTIL_DIR=D:\ci\ci-utilities-win"
+        set "KRITACI_BASE=D:\ci"
+        pwsh -NoProfile -ExecutionPolicy Bypass -File "%GITHUB_WORKSPACE%\ci\build-deps-resumable.ps1" -Budget ${{ inputs.budget }}
+        set "rc=%ERRORLEVEL%"
+        if "%rc%"=="75" (
+          echo ::notice::Dependency budget exhausted, continuing in the next job
+          exit /b 0
+        )
+        if not "%rc%"=="0" (
+          echo ::error::dependency build failed ^(rc=%rc%^)
+          exit /b %rc%
+        )
+        echo completed=true>>"%GITHUB_OUTPUT%"
+        exit /b 0
 
     # The Actions cache quota can evict the multi-GB install when the Krita
     # caches compete for it; keep a run-scoped artifact for the Krita jobs.
