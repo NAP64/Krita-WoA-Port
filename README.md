@@ -8,7 +8,9 @@ Porting Krita to Windows on Arm64
 
 1. Install Visual Studio 2022 v17.14.41. 
 2. Get standalone (or install) python3.13:
-    https://www.python.org/ftp/python/3.13.16/python-3.13.16-arm64.zip
+    https://www.python.org/ftp/python/3.13.17/python-3.13.17-arm64.zip
+
+   We may need to compile newer version.
 
 3. Install StrawberryPerl (I couldn't find an Arm64 alternative, x64 should be fine tho)
 
@@ -32,16 +34,12 @@ Porting Krita to Windows on Arm64
 
 7. Keep following the website and activate PythonEnv and install the other python requirements
 
-(Looks like OpenSSL is the only item left in this section)
-
 
 ## Krita-deps-management
 
 *This will be a wild ride since I've never used CI before. lmk if there are better practise.*
 
-**git checkout transition.now/win-clang21**
-
-After checking out the transition tag, apply the patch first: 
+Apply the patch first: 
 
         git apply <path to this repo>\krita-deps-management\krita-deps-management.patch
         git config --local core.autocrlf input
@@ -51,7 +49,7 @@ And for ci-utilities:
 
         git apply <path to this repo>\krita-deps-management\ci-utilities.patch
 
-Set PATH to add llvm\bin, llvm\aarch64-w64-mingw32\bin\, straberryperl\perl\site\bin, straberryperl\perl\bin, ninja, and ccache.
+Set PATH to add llvm\bin, llvm\aarch64-w64-mingw32\bin\, straberryperl\perl\site\bin, straberryperl\perl\bin, and ninja
 
 Run:
 
@@ -79,7 +77,7 @@ I may try if newer tools helps. To revert simply change the numbers and enable t
 *Note: freetype compiles but seems to have issue, but required. Leaving as-is.*
 
 The edit in ext_sip is to workaround a config error in a later stage.
-I'm too lazy to locate the config source. (may not be an issue by now?)
+I'm too lazy to locate the config source. (may not be an issue any more)
 
 The edit in ext_pyqt_builder is to have arm64 libs alongside of x64 ones. 
 You don't have to use my binaries:
@@ -113,19 +111,19 @@ Run the following, a zip with your name of choice will be created:
 
 w/ Clang22
 
-         52 - libs-flake-TestSvgParser (Failed)                                 
-         53 - libs-flake-TestSvgParserCloned (Failed)                           
+         52 - libs-flake-TestSvgParser (Failed)
+         53 - libs-flake-TestSvgParserCloned (Failed)
          54 - libs-flake-TestSvgParserRoundTrip (Failed)
          59 - libs-pigment-TestKoColorSpaceAbstract (Failed)                    
         156 - libs-image-kis_algebra_2d_test (Failed)                           *
         174 - libs-image-kis_cage_transform_worker_test (Failed)
+        208 - libs-ui-kis_shape_selection_test (Failed)                         *
         225 - libs-ui-kis_shape_layer_test (Failed)
-        242 - libs-ui-kis_view_signals_test (SEGFAULT)                          
+        242 - libs-ui-kis_view_signals_test (SEGFAULT)
         254 - libs-resources-TestResourceStorage (Failed)
-        283 - plugins-generators-seexpr-kis_seexpr_generator_test (Failed)      *
-        286 - plugins-impex-jpeg-kis_jpeg_test (Exit code 0xc00000ff)           
+        286 - plugins-impex-jpeg-kis_jpeg_test (Exit code 0xc00000ff)
         287 - plugins-impex-tiff-kis_tiff_test (Failed)
-        303 - plugins-impex-heif-KisHeifTest (Failed)
+        302 - plugins-impex-heif-KisHeifTest (Failed)
 
 (*labels delta from a x86-64 build, afaik)
 
@@ -134,5 +132,7 @@ We knew about 52, 53, and 283
 156 has something to do with Eigen, where a matrix inversion introduced too much error.
 
 286 decode gives bad image size, which causes high memory usage and causes crash on ARM and timeout on x86.
+
+I will look into 208.
 
 Should I do Qt6 as well?
