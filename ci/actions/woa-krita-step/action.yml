@@ -53,6 +53,7 @@ runs:
           D:/ci/state-win
           D:/ci/tools
           D:/ci/PythonEnv
+          D:/ci/python-3.13.17-arm64
           D:/ci/base-env.bat
           D:/ci/base-env_deactivate.bat
           D:/ci/.kde-ci.yml
@@ -82,6 +83,17 @@ runs:
           Write-Host '::error::D:\ci\PythonEnv is missing; the dependency checkpoint is incomplete'
           exit 1
         }
+        if (-not (Test-Path D:\ci\python-3.13.17-arm64\python.exe)) {
+          Write-Host '::error::D:\ci\python-3.13.17-arm64 is missing; the dependency checkpoint is incomplete'
+          exit 1
+        }
+        & D:\ci\PythonEnv\Scripts\python.exe -c "import sys, os, platform; raise SystemExit(0 if sys.version_info[:3] == (3, 13, 17) and platform.machine().lower() == 'arm64' and os.path.normcase(sys.base_prefix) == os.path.normcase('D:/ci/python-3.13.17-arm64') else 1)"
+        if ($LASTEXITCODE -ne 0) {
+          Write-Host '::error::D:\ci\PythonEnv is not Python 3.13.17 arm64'
+          exit 1
+        }
+        $pyInfo = & D:\ci\PythonEnv\Scripts\python.exe -c "import sys, platform; print(sys.version.split()[0], platform.machine())"
+        Write-Host "## Python: $pyInfo"
 
     - name: Restore Krita checkpoint
       uses: actions/cache/restore@v4

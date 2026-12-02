@@ -52,7 +52,10 @@ if (-not (Test-Path (Join-Path $bdir 'CMakeCache.txt'))) {
     $launcher = if ($ccacheCmd) {
         @('-DCMAKE_C_COMPILER_LAUNCHER=ccache', '-DCMAKE_CXX_COMPILER_LAUNCHER=ccache')
     } else { @() }
+    $pythonBase = 'D:/ci/python-3.13.17-arm64'
     & cmake -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DBUILD_TESTING=ON `
+        -DCMAKE_SYSTEM_PROCESSOR=ARM64 `
+        -DPython_EXECUTABLE="$pythonBase/python.exe" -DPython_ROOT_DIR="$pythonBase" `
         -DCMAKE_INSTALL_PREFIX=$install -DKRITA_ENABLE_PCH=OFF -DFOUNDATION_BUILD=ON `
         -DHIDE_SAFE_ASSERTS=OFF @launcher $src > (Join-Path $state 'configure.log') 2>&1
     if ($LASTEXITCODE -ne 0) {

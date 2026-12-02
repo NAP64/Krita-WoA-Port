@@ -71,18 +71,28 @@ $env:KRITACI_STATE_DIR = $state
 $env:KRITACI_DEADLINE_EPOCH = [string]([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() + $Budget - 1800)
 $env:PYTHONDONTWRITEBYTECODE = '1'
 
+# The native aarch64 llvm-mingw package provides an ARM64 cc/c++; make the
+# target processor explicit for CMake's Python architecture check and Meson.
+# Pin CMake's Python search to the runner's arm64 interpreter as well.
+$pythonBase = 'D:/ci/python-3.13.17-arm64'
+$cmakeArgs = @(
+    '-DCMAKE_SYSTEM_PROCESSOR=ARM64',
+    "-DPython_EXECUTABLE=$pythonBase/python.exe",
+    "-DPython_ROOT_DIR=$pythonBase"
+)
+
 # base/patch is GNU patch 2.5.9, which asserts on the lcms2 patch.  Prefer the
 # newer GNU patch copied from Git for Windows by the toolchain step.
 $gitPatch = Join-Path $base 'tools\patch\patch.exe'
 if (Test-Path $gitPatch) {
-    $patchArg = '-DPatch_EXECUTABLE=' + ($gitPatch -replace '\\', '/')
-    if ($env:KDECI_EXTRA_CMAKE_ARGS) {
-        $env:KDECI_EXTRA_CMAKE_ARGS = "$env:KDECI_EXTRA_CMAKE_ARGS $patchArg"
-    } else {
-        $env:KDECI_EXTRA_CMAKE_ARGS = $patchArg
-    }
+    $cmakeArgs += '-DPatch_EXECUTABLE=' + ($gitPatch -replace '\\', '/')
     Write-Host "## Using GNU patch: $gitPatch"
 }
+
+if ($env:KDECI_EXTRA_CMAKE_ARGS) {
+    $cmakeArgs += $env:KDECI_EXTRA_CMAKE_ARGS.Split(' ')
+}
+$env:KDECI_EXTRA_CMAKE_ARGS = $cmakeArgs -join ' '
 
 # The Windows pipeline seeds deps-build-tools.yml as well as krita-deps.yml.
 # Keep the same seed so base/patch, base/strawberryperl and base/nasm are

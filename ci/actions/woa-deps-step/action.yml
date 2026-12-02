@@ -24,7 +24,10 @@ inputs:
     description: 'hash of the dependency build inputs, part of the cache key'
     required: true
   llvm-mingw-url:
-    description: 'llvm-mingw release zip (x86_64 host works on WoA via emulation)'
+    description: 'native aarch64 llvm-mingw release zip'
+    required: true
+  python-arm64-url:
+    description: 'official Windows ARM64 Python 3.13.17 layout zip'
     required: true
   budget:
     description: 'wall-clock budget in seconds for this slice'
@@ -49,6 +52,7 @@ runs:
           D:/ci/ccache-win
           D:/ci/tools
           D:/ci/PythonEnv
+          D:/ci/python-3.13.17-arm64
           D:/ci/base-env.bat
           D:/ci/base-env_deactivate.bat
           D:/ci/.kde-ci.yml
@@ -61,6 +65,7 @@ runs:
       env:
         GH_TOKEN: ${{ github.token }}
         LLVM_MINGW_URL: ${{ inputs.llvm-mingw-url }}
+        PYTHON_ARM64_URL: ${{ inputs.python-arm64-url }}
         DEPS_REPO: ${{ inputs.deps-repo }}
         DEPS_BRANCH: ${{ inputs.deps-branch }}
         DEPS_SHA: ${{ inputs.deps-sha }}
@@ -81,6 +86,12 @@ runs:
           # checkpoint cache smaller.
           Remove-Item $zip -Force -ErrorAction SilentlyContinue
         }
+        $llvmTarget = & D:\ci\tools\llvm-mingw\bin\cc.exe -dumpmachine
+        if ($LASTEXITCODE -ne 0 -or $llvmTarget -notmatch '^aarch64-') {
+          Write-Host "::error::llvm-mingw cc target is '$llvmTarget', expected aarch64"
+          exit 1
+        }
+        Write-Host "## llvm-mingw target: $llvmTarget"
 
         # --- ccache (not preinstalled on windows-11-arm) ----------------------
         $ccacheVersion = '4.14.3'
@@ -100,6 +111,17 @@ runs:
           Remove-Item $zip, 'D:\ci\tools\ccache-tmp' -Recurse -Force -ErrorAction SilentlyContinue
         }
 
+        # --- official Python 3.13.17 ARM64 ------------------------------------
+        # Use the python.org layout zip instead of the runner's toolcache.
+        $pythonDir = 'D:\ci\python-3.13.17-arm64'
+        if (-not (Test-Path (Join-Path $pythonDir 'python.exe'))) {
+          $zip = 'D:\ci\python-3.13.17-arm64.zip'
+          Invoke-WebRequest -Uri $env:PYTHON_ARM64_URL -OutFile $zip
+          Remove-Item -Recurse -Force $pythonDir -ErrorAction SilentlyContinue
+          Expand-Archive -Path $zip -DestinationPath $pythonDir -Force
+          Remove-Item $zip -Force -ErrorAction SilentlyContinue
+        }
+
         # --- newer GNU patch ---------------------------------------------------
         # base/patch deploys GNU patch 2.5.9, which asserts on lcms2's
         # no-newline deletion hunk.  Git for Windows ships a newer GNU patch;
@@ -115,11 +137,23 @@ runs:
         }
         New-Item -ItemType Directory -Force -Path D:\ci\tools\patch | Out-Null
         # Keep patch.exe outside the Git tree only to avoid the space in
-        # "Program Files"; msys-2.0.dll is still found via the runner PATH.
+        # "Program Files".  Copy its MSYS runtime as well, so the build does
+        # not need Git's usr/bin directory on PATH.
         Copy-Item $gitPatch D:\ci\tools\patch\patch.exe -Force
+        $gitMsys = Join-Path (Split-Path $gitPatch) 'msys-2.0.dll'
+        if (-not (Test-Path $gitMsys)) {
+          Write-Host '::error::Git for Windows msys-2.0.dll not found'
+          exit 1
+        }
+        Copy-Item $gitMsys D:\ci\tools\patch\msys-2.0.dll -Force
+        # Verify patch.exe without Git's usr/bin on PATH.
+        $savedPath = $env:PATH
+        $env:PATH = "D:\ci\tools\patch;$env:SystemRoot\system32"
         $patchVersion = & D:\ci\tools\patch\patch.exe --version
-        if ($LASTEXITCODE -ne 0) {
-          Write-Host '::error::failed to run the Git for Windows GNU patch'
+        $patchRc = $LASTEXITCODE
+        $env:PATH = $savedPath
+        if ($patchRc -ne 0) {
+          Write-Host '::error::failed to run the copied GNU patch'
           exit 1
         }
         Write-Host ($patchVersion | Select-Object -First 1)
@@ -251,11 +285,34 @@ runs:
         rem checkout importable for the seed scripts too.
         set "PYTHONPATH=D:\ci\kdm\ci-utilities"
         set "lm=D:\ci\tools\llvm-mingw"
+
+        rem Do not inherit the runner's compiler-heavy PATH.  PythonEnv setup
+        rem only needs the selected Python and the basic Windows tools; the
+        rem build steps add the llvm-mingw toolchain explicitly.
+        set "PATH=%SystemRoot%\system32;%SystemRoot%;%SystemRoot%\System32\Wbem;%SystemRoot%\System32\WindowsPowerShell\v1.0\;%SystemRoot%\System32\OpenSSH\;C:\Program Files\PowerShell\7"
+
+        set "PYTHON_BASE=D:\ci\python-3.13.17-arm64"
+        set "PYTHON_EXE=%PYTHON_BASE%\python.exe"
+        if not exist "%PYTHON_EXE%" (
+          echo ::error::required Python 3.13.17 arm64 not found at %PYTHON_EXE%
+          exit /b 1
+        )
+        "%PYTHON_EXE%" -c "import sys, platform; assert sys.version_info[:3] == (3, 13, 17), sys.version; assert platform.machine().lower() == 'arm64', platform.machine(); print(sys.version); print(platform.machine())"
+        if errorlevel 1 exit /b 1
+
         cd /d D:\ci
+        rem A cached venv may have been created by a different interpreter.
+        if exist D:\ci\PythonEnv\Scripts\python.exe (
+          D:\ci\PythonEnv\Scripts\python.exe -c "import sys, os, platform; raise SystemExit(0 if sys.version_info[:3] == (3, 13, 17) and platform.machine().lower() == 'arm64' and os.path.normcase(sys.base_prefix) == os.path.normcase('D:/ci/python-3.13.17-arm64') else 1)"
+          if errorlevel 1 rmdir /s /q D:\ci\PythonEnv
+        )
         if not exist D:\ci\PythonEnv\Scripts\python.exe (
-          python -m venv D:\ci\PythonEnv
+          "%PYTHON_EXE%" -m venv D:\ci\PythonEnv
           if errorlevel 1 exit /b 1
         )
+        D:\ci\PythonEnv\Scripts\python.exe -c "import sys, os, platform; assert sys.version_info[:3] == (3, 13, 17), sys.version; assert platform.machine().lower() == 'arm64', platform.machine(); assert os.path.normcase(sys.base_prefix) == os.path.normcase('D:/ci/python-3.13.17-arm64'), sys.base_prefix"
+        if errorlevel 1 exit /b 1
+
         rem Install the dependency stack's own requirements, which include
         rem PyYAML; setup-env.py -d runs generate-deps-file.py in this venv.
         D:\ci\PythonEnv\Scripts\python.exe -m pip install --upgrade pip
@@ -265,7 +322,7 @@ runs:
         rem setup-env.py writes base-env.bat in the current directory, so run
         rem it from D:\ci.  Only skip it when both generated files exist.
         if exist D:\ci\base-env.bat if exist D:\ci\.kde-ci.yml exit /b 0
-        python D:\ci\kdm\tools\setup-env.py -d -v PythonEnv -p "%lm%\bin" -p "%lm%\aarch64-w64-mingw32\bin"
+        D:\ci\PythonEnv\Scripts\python.exe D:\ci\kdm\tools\setup-env.py -d -v PythonEnv -p "%lm%\bin" -p "%lm%\aarch64-w64-mingw32\bin"
         if errorlevel 1 exit /b 1
         exit /b 0
 
@@ -314,6 +371,7 @@ runs:
           D:/ci/downloads-win
           D:/ci/tools
           D:/ci/PythonEnv
+          D:/ci/python-3.13.17-arm64
           D:/ci/base-env.bat
           D:/ci/base-env_deactivate.bat
           D:/ci/.kde-ci.yml
@@ -330,6 +388,7 @@ runs:
           D:/ci/ccache-win
           D:/ci/tools
           D:/ci/PythonEnv
+          D:/ci/python-3.13.17-arm64
           D:/ci/base-env.bat
           D:/ci/base-env_deactivate.bat
           D:/ci/.kde-ci.yml
