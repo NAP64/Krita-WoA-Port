@@ -71,11 +71,25 @@ $env:KRITACI_STATE_DIR = $state
 $env:KRITACI_DEADLINE_EPOCH = [string]([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() + $Budget - 1800)
 $env:PYTHONDONTWRITEBYTECODE = '1'
 
+# The Windows pipeline seeds deps-build-tools.yml as well as krita-deps.yml.
+# ext_patch must be installed before the Krita deps use patch.exe; otherwise
+# the build falls back to Strawberry's patch.exe, which crashes on lcms2.
+$allSeed = Join-Path $deps 'all-deps-to-build.yml'
+Write-Host '## Combining deps-build-tools.yml and krita-deps.yml'
+& python (Join-Path $deps 'tools\concatenate-files.py') `
+    -i (Join-Path $deps 'latest\deps-build-tools.yml') `
+    -i (Join-Path $deps 'latest\krita-deps.yml') `
+    -o $allSeed
+if ($LASTEXITCODE -ne 0) {
+    Write-Host '::error::failed to combine the dependency seed files'
+    exit 1
+}
+
 # --- run ----------------------------------------------------------------------
 Write-Host "## Building Windows dependency stack (budget ${Budget}s), log: $log"
 $seed = Start-Process -FilePath 'python' `
     -ArgumentList @('-u', (Join-Path $util 'seed-package-registry.py'),
-        '--seed-file', 'latest/krita-deps.yml',
+        '--seed-file', $allSeed,
         '--platform', 'Windows/Qt5/Shared',
         '--skip-dependencies-fetch') `
     -WorkingDirectory $deps `
