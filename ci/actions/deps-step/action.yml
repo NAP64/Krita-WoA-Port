@@ -148,7 +148,15 @@ runs:
 
     # The Actions cache can evict a multi-GB dependency stack when both
     # flavors and the Krita caches compete for the repository's 10 GB quota.
-    # Keep a run-scoped artifact as the reliable hand-off to the Krita jobs.
+    # Keep a run-scoped tarball as the reliable hand-off to the Krita jobs;
+    # a tarball also preserves the executable bits and symlinks in bin/.
+    - name: Archive completed dependency stack
+      if: steps.build.outputs.completed == 'true' || (steps.build.outputs.already == 'true' && inputs.attempt == '1')
+      shell: bash
+      run: |
+        tar czf /ci/deps-${{ inputs.flavor }}.tar.gz \
+          -C /ci install-${{ inputs.flavor }} state-${{ inputs.flavor }} downloads-${{ inputs.flavor }}
+
     - name: Upload completed dependency stack
       # The first job must also upload when it restored an already-COMPLETE
       # cache; otherwise the artifact is missing and the cache can be evicted
@@ -158,10 +166,7 @@ runs:
       uses: actions/upload-artifact@v4
       with:
         name: deps-${{ inputs.flavor }}-${{ github.run_id }}
-        path: |
-          /ci/install-${{ inputs.flavor }}
-          /ci/state-${{ inputs.flavor }}
-          /ci/downloads-${{ inputs.flavor }}
+        path: /ci/deps-${{ inputs.flavor }}.tar.gz
         if-no-files-found: error
 
     - name: Save checkpoint

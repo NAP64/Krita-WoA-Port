@@ -53,11 +53,17 @@ runs:
           deps-${{ inputs.flavor }}-${{ inputs.deps-sha }}-${{ inputs.deps-hash }}-
 
     - name: Download dependency stack
+      id: deps_artifact
       uses: actions/download-artifact@v4
       with:
         name: deps-${{ inputs.flavor }}-${{ github.run_id }}
         path: /ci
       continue-on-error: true
+
+    - name: Extract dependency stack
+      if: steps.deps_artifact.outcome == 'success'
+      shell: bash
+      run: tar xzf /ci/deps-${{ inputs.flavor }}.tar.gz -C /ci
 
     - name: Check dependency stack
       shell: bash

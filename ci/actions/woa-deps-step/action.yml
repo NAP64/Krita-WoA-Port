@@ -237,6 +237,18 @@ runs:
             Write-Host '::error::failed to create D:\ci\PythonEnv'
             exit 1
           }
+          # setup-env.py -d runs generate-deps-file.py inside the venv, which
+          # needs PyYAML and the other ci-utilities requirements.
+          & D:\ci\PythonEnv\Scripts\python.exe -m pip install --upgrade pip
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host '::error::failed to upgrade pip in PythonEnv'
+            exit 1
+          }
+          & D:\ci\PythonEnv\Scripts\python.exe -m pip install -r D:\ci\ci-utilities-win\requirements-windows.txt
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host '::error::failed to install PythonEnv requirements'
+            exit 1
+          }
           python "$env:KRITACI_DEPS_DIR\tools\setup-env.py" -d -v PythonEnv `
             -p "$lm\bin" -p "$lm\aarch64-w64-mingw32\bin"
           if ($LASTEXITCODE -ne 0) {
