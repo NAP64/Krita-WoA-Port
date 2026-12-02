@@ -74,6 +74,17 @@ runs:
         $ErrorActionPreference = 'Stop'
         New-Item -ItemType Directory -Force -Path D:\ci\tools | Out-Null
 
+        # The README targets CMake 4.4.3+; older 4.4.x needs the upstream
+        # FindPython ARM64 patch below (and much older CMake is unsupported).
+        $cmakeLine = & cmake --version | Select-Object -First 1
+        if ($cmakeLine -match 'cmake version (\d+\.\d+\.\d+)') {
+          $cmakeVersion = [version]$matches[1]
+          Write-Host "## CMake: $cmakeVersion"
+        } else {
+          Write-Host "::error::cannot determine CMake version: $cmakeLine"
+          exit 1
+        }
+
         # --- llvm-mingw (not preinstalled on windows-11-arm) ------------------
         if (-not (Test-Path D:\ci\tools\llvm-mingw)) {
           $zip = 'D:\ci\tools\llvm-mingw.zip'
@@ -157,6 +168,26 @@ runs:
           exit 1
         }
         Write-Host ($patchVersion | Select-Object -First 1)
+
+        if ($cmakeVersion -lt [version]'4.4.3') {
+          $cmakeExe = (Get-Command cmake).Source
+          $cmakeRoot = Split-Path (Split-Path $cmakeExe -Parent) -Parent
+          $support = Get-ChildItem (Join-Path $cmakeRoot 'share\cmake-*\Modules\FindPython\Support.cmake') -ErrorAction SilentlyContinue |
+            Select-Object -First 1
+          if (-not $support) {
+            Write-Host '::error::cannot locate CMake FindPython/Support.cmake for the ARM64 patch'
+            exit 1
+          }
+          $modulesRoot = $support.FullName.Substring(0, $support.FullName.IndexOf('\Modules\'))
+          & D:\ci\tools\patch\patch.exe -p1 -d $modulesRoot -i "$env:GITHUB_WORKSPACE\ci\patches\cmake-findpython-arm64.patch"
+          if ($LASTEXITCODE -ne 0 -or -not (Select-String -Path $support.FullName -Pattern 'normalize architecture name' -Quiet)) {
+            Write-Host '::error::failed to apply the CMake FindPython ARM64 patch'
+            exit 1
+          }
+          Write-Host '## Applied CMake FindPython ARM64 patch'
+        } else {
+          Write-Host '## CMake is new enough; FindPython ARM64 patch not needed'
+        }
 
         # --- krita-deps-management --------------------------------------------
         # NOTE: -c core.autocrlf=false is required on Windows runners (their

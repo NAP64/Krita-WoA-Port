@@ -132,7 +132,7 @@ jobs:
           # dependency build, and a dependency/toolchain change must
           # invalidate the Krita package.  ci/actions/*.yml is deliberately
           # excluded; bump CACHE_VERSION when the cache layout changes.
-          deps_files_hash=$(find kdm/master kdm/ci-utilities.patch openssl.patch ci/build-deps-resumable.ps1 ci/run-ci-build-wrapper.py -type f | sort | xargs sha256sum | sha256sum)
+          deps_files_hash=$(find kdm/master kdm/ci-utilities.patch openssl.patch ci/patches ci/build-deps-resumable.ps1 ci/run-ci-build-wrapper.py -type f | sort | xargs sha256sum | sha256sum)
           deps_hash=$(printf '%s\n%s\n%s\n%s\n%s\n' "$deps_files_hash" "$LLVM_MINGW_URL" "$PYTHON_ARM64_URL" "$CACHE_VERSION" "$ciutil" | sha256sum | cut -c1-16)
           krita_files_hash=$(find krita.patch ci/build-krita.ps1 ci/finalize-krita.ps1 -type f | sort | xargs sha256sum | sha256sum)
           {
