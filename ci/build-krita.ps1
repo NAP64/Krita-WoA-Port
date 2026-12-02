@@ -23,7 +23,7 @@ $base = if ($env:KRITACI_BASE) { $env:KRITACI_BASE } else { 'D:\ci' }
 $src = $env:KRITACI_KRITA_DIR
 $version = $env:KRITACI_VERSION
 
-$install = Join-Path $base 'install-win'
+$install = Join-Path $base '_install'
 $build = Join-Path $base 'krita-build-win'
 $state = Join-Path $base 'state-krita-win'
 $ccache = Join-Path $base 'ccache-krita-win'

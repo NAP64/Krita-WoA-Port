@@ -24,14 +24,14 @@ $deps = $env:KRITACI_DEPS_DIR
 $ciutil = $env:KRITACI_CI_UTIL_DIR
 $scripts = $PSScriptRoot
 
-$install = Join-Path $base 'install-win'
+$install = Join-Path $base '_install'
 $work = Join-Path $base 'work-win'
 $state = Join-Path $base 'state-win'
 $downloads = Join-Path $base 'downloads-win'
 $cache = Join-Path $base 'cache-win'
 $ccache = Join-Path $base 'ccache-win'
 # NOTE: must differ from $ciutil (recreated from scratch on every run).
-$util = Join-Path $base 'ci-utilities-win-wrapped'
+$util = Join-Path $base 'ci-utilities-wrapped'
 $log = Join-Path $state 'build.log'
 
 foreach ($d in @($install, $work, (Join-Path $state 'done'), $downloads, $cache, $ccache)) {

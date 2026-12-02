@@ -28,7 +28,7 @@ $src = $env:KRITACI_KRITA_DIR
 $version = $env:KRITACI_VERSION
 $results = $env:KRITACI_RESULTS
 
-$install = Join-Path $base 'install-win'
+$install = Join-Path $base '_install'
 $bdir = Join-Path $base 'krita-build-win\_build'
 $state = Join-Path $base 'state-krita-win'
 New-Item -ItemType Directory -Force -Path $state, $results | Out-Null

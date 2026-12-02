@@ -42,13 +42,16 @@ runs:
       uses: actions/cache/restore@v4
       with:
         path: |
-          D:/ci/install-win
+          D:/ci/_install
           D:/ci/state-win
           D:/ci/downloads-win
           D:/ci/cache-win
           D:/ci/ccache-win
           D:/ci/tools
           D:/ci/PythonEnv
+          D:/ci/base-env.bat
+          D:/ci/base-env_deactivate.bat
+          D:/ci/.kde-ci.yml
         key: deps-win-${{ inputs.deps-sha }}-${{ inputs.patch-hash }}-ckpt-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.attempt }}
         restore-keys: |
           deps-win-${{ inputs.deps-sha }}-${{ inputs.patch-hash }}-
@@ -101,8 +104,8 @@ runs:
         # NOTE: -c core.autocrlf=false is required on Windows runners (their
         # system git config sets autocrlf=true, which would check the tree out
         # with CRLF and make the LF patches fail to apply).
-        if (-not (Test-Path D:\ci\deps-win)) {
-          git clone --depth 1 -c core.autocrlf=false --branch $env:DEPS_BRANCH $env:DEPS_REPO D:\ci\deps-win
+        if (-not (Test-Path D:\ci\kdm)) {
+          git clone --depth 1 -c core.autocrlf=false --branch $env:DEPS_BRANCH $env:DEPS_REPO D:\ci\kdm
           if ($LASTEXITCODE -ne 0) {
             Write-Host '::error::failed to clone krita-deps-management'
             exit 1
@@ -110,20 +113,20 @@ runs:
           # Pin the checkout to the SHA used in the cache key.  Without this,
           # a branch that moves between attempts mixes new sources with an
           # install tree built from the old revision.
-          $actual = (git -C D:\ci\deps-win rev-parse HEAD).Trim()
+          $actual = (git -C D:\ci\kdm rev-parse HEAD).Trim()
           if ($actual -ne $env:DEPS_SHA) {
-            git -C D:\ci\deps-win fetch --depth 1 origin $env:DEPS_SHA
+            git -C D:\ci\kdm fetch --depth 1 origin $env:DEPS_SHA
             if ($LASTEXITCODE -ne 0) {
               Write-Host "::error::branch moved and the server cannot fetch $env:DEPS_SHA"
               exit 1
             }
-            git -C D:\ci\deps-win checkout --detach $env:DEPS_SHA
+            git -C D:\ci\kdm checkout --detach $env:DEPS_SHA
             if ($LASTEXITCODE -ne 0) {
               Write-Host "::error::failed to check out $env:DEPS_SHA"
               exit 1
             }
           }
-          Set-Location D:\ci\deps-win
+          Set-Location D:\ci\kdm
           git apply --check "$env:GITHUB_WORKSPACE\kdm\master\krita-deps-management.patch"
           if ($LASTEXITCODE -ne 0) {
             gh issue create --label patch-drift --title "deps patch drift (win) on $env:DEPS_BRANCH" `
@@ -144,26 +147,28 @@ runs:
         }
 
         # --- krita-ci-utilities -------------------------------------------------
-        if (-not (Test-Path D:\ci\ci-utilities-win)) {
-          git clone --depth 1 -c core.autocrlf=false --branch master https://github.com/KDE/krita-ci-utilities.git D:\ci\ci-utilities-win
+        # setup-env.py loads components from kdm\ci-utilities (its ..\ci-utilities
+        # path), so keep the checkout inside kdm, matching the manual layout.
+        if (-not (Test-Path D:\ci\kdm\ci-utilities)) {
+          git clone --depth 1 -c core.autocrlf=false --branch master https://github.com/KDE/krita-ci-utilities.git D:\ci\kdm\ci-utilities
           if ($LASTEXITCODE -ne 0) {
             Write-Host '::error::failed to clone krita-ci-utilities'
             exit 1
           }
-          $actual = (git -C D:\ci\ci-utilities-win rev-parse HEAD).Trim()
+          $actual = (git -C D:\ci\kdm\ci-utilities rev-parse HEAD).Trim()
           if ($actual -ne $env:CIUTIL_SHA) {
-            git -C D:\ci\ci-utilities-win fetch --depth 1 origin $env:CIUTIL_SHA
+            git -C D:\ci\kdm\ci-utilities fetch --depth 1 origin $env:CIUTIL_SHA
             if ($LASTEXITCODE -ne 0) {
               Write-Host "::error::krita-ci-utilities moved and the server cannot fetch $env:CIUTIL_SHA"
               exit 1
             }
-            git -C D:\ci\ci-utilities-win checkout --detach $env:CIUTIL_SHA
+            git -C D:\ci\kdm\ci-utilities checkout --detach $env:CIUTIL_SHA
             if ($LASTEXITCODE -ne 0) {
               Write-Host "::error::failed to check out $env:CIUTIL_SHA"
               exit 1
             }
           }
-          git -C D:\ci\ci-utilities-win apply "$env:GITHUB_WORKSPACE\kdm\ci-utilities.patch"
+          git -C D:\ci\kdm\ci-utilities apply "$env:GITHUB_WORKSPACE\kdm\ci-utilities.patch"
           if ($LASTEXITCODE -ne 0) {
             Write-Host '::error::failed to apply ci-utilities.patch'
             exit 1
@@ -174,7 +179,7 @@ runs:
       shell: pwsh
       run: |
         $ErrorActionPreference = 'Stop'
-        if (Test-Path D:\ci\install-win\include\openssl\ssl.h) { exit 0 }
+        if (Test-Path D:\ci\_install\include\openssl\ssl.h) { exit 0 }
         # MSVC ARM64 build of OpenSSL 1.1.1w with openssl.patch, per README.
         if (-not (Test-Path D:\ci\src-openssl)) {
           $tgz = 'D:\ci\openssl-1.1.1w.tar.gz'
@@ -188,7 +193,7 @@ runs:
         # The woa-deps-* jobs run ilammy/msvc-dev-cmd with arch: arm64
         # before this action (the same pattern Microsoft's DirectX arm64
         # workflows use), so cl/nmake are already in the environment.
-        & perl Configure VC-WIN64-ARM --prefix=D:\ci\install-win --openssldir=D:\ci\install-win\ssl
+        & perl Configure VC-WIN64-ARM --prefix=D:\ci\_install --openssldir=D:\ci\_install\ssl
         if ($LASTEXITCODE -ne 0) {
           Write-Host '::error::OpenSSL Configure failed'
           exit 1
@@ -204,34 +209,39 @@ runs:
           exit 1
         }
         # llvm-mingw links against import libraries named *.dll.a (README step 4)
-        Get-ChildItem D:\ci\install-win\lib\*.lib | ForEach-Object {
+        Get-ChildItem D:\ci\_install\lib\*.lib | ForEach-Object {
           Copy-Item $_.FullName ($_.FullName -replace '\.lib$', '.dll.a')
         }
 
     # The whole Krita deps build environment starts at PythonEnv and must be
-    # prepared/run in cmd, not PowerShell.
+    # prepared/run in cmd, not PowerShell.  D:\ci mirrors the manual layout:
+    # _install\, kdm\, PythonEnv\, base-env.bat.
     - name: Prepare Python environment
       shell: cmd
       run: |
         @echo off
-        set "KRITACI_DEPS_DIR=D:\ci\deps-win"
-        set "KRITACI_CI_UTIL_DIR=D:\ci\ci-utilities-win"
+        set "KRITACI_DEPS_DIR=D:\ci\kdm"
+        set "KRITACI_CI_UTIL_DIR=D:\ci\kdm\ci-utilities"
         set "KRITACI_BASE=D:\ci"
-        rem setup-env.py appends '..\ci-utilities'; our checkout is
-        rem 'ci-utilities-win', so make the components package importable.
-        set "PYTHONPATH=D:\ci\ci-utilities-win"
+        rem setup-env.py loads components from kdm\ci-utilities; keep the
+        rem checkout importable for the seed scripts too.
+        set "PYTHONPATH=D:\ci\kdm\ci-utilities"
         set "lm=D:\ci\tools\llvm-mingw"
-        if exist D:\ci\PythonEnv\Scripts\base-env.bat exit /b 0
         cd /d D:\ci
-        python -m venv D:\ci\PythonEnv
-        if errorlevel 1 exit /b 1
+        if not exist D:\ci\PythonEnv\Scripts\python.exe (
+          python -m venv D:\ci\PythonEnv
+          if errorlevel 1 exit /b 1
+        )
         rem Install the dependency stack's own requirements, which include
         rem PyYAML; setup-env.py -d runs generate-deps-file.py in this venv.
         D:\ci\PythonEnv\Scripts\python.exe -m pip install --upgrade pip
         if errorlevel 1 exit /b 1
-        D:\ci\PythonEnv\Scripts\python.exe -m pip install -r D:\ci\deps-win\requirements.txt
+        D:\ci\PythonEnv\Scripts\python.exe -m pip install -r D:\ci\kdm\requirements.txt
         if errorlevel 1 exit /b 1
-        python D:\ci\deps-win\tools\setup-env.py -d -v PythonEnv -p "%lm%\bin" -p "%lm%\aarch64-w64-mingw32\bin"
+        rem setup-env.py writes base-env.bat in the current directory, so run
+        rem it from D:\ci.  Only skip it when both generated files exist.
+        if exist D:\ci\base-env.bat if exist D:\ci\.kde-ci.yml exit /b 0
+        python D:\ci\kdm\tools\setup-env.py -d -v PythonEnv -p "%lm%\bin" -p "%lm%\aarch64-w64-mingw32\bin"
         if errorlevel 1 exit /b 1
         exit /b 0
 
@@ -245,13 +255,12 @@ runs:
           echo ## Already complete
           exit /b 0
         )
-        call D:\ci\PythonEnv\Scripts\base-env.bat
+        rem Activate base-env.bat and restore the manual PATH order.
+        call "%GITHUB_WORKSPACE%\ci\woa-env.cmd"
         if errorlevel 1 exit /b 1
-        set "PYTHONPATH=D:\ci\ci-utilities-win"
-        set "PATH=D:\ci\tools\llvm-mingw\bin;D:\ci\tools\llvm-mingw\aarch64-w64-mingw32\bin;D:\ci\tools\ccache;%PATH%"
-        set "LLVM_INSTALL_DIR=D:\ci\tools\llvm-mingw"
-        set "KRITACI_DEPS_DIR=D:\ci\deps-win"
-        set "KRITACI_CI_UTIL_DIR=D:\ci\ci-utilities-win"
+        set "PYTHONPATH=D:\ci\kdm\ci-utilities"
+        set "KRITACI_DEPS_DIR=D:\ci\kdm"
+        set "KRITACI_CI_UTIL_DIR=D:\ci\kdm\ci-utilities"
         set "KRITACI_BASE=D:\ci"
         pwsh -NoProfile -ExecutionPolicy Bypass -File "%GITHUB_WORKSPACE%\ci\build-deps-resumable.ps1" -Budget ${{ inputs.budget }}
         set "rc=%ERRORLEVEL%"
@@ -276,22 +285,28 @@ runs:
       with:
         name: deps-win-${{ github.run_id }}
         path: |
-          D:/ci/install-win
+          D:/ci/_install
           D:/ci/state-win
           D:/ci/downloads-win
           D:/ci/tools
           D:/ci/PythonEnv
+          D:/ci/base-env.bat
+          D:/ci/base-env_deactivate.bat
+          D:/ci/.kde-ci.yml
         if-no-files-found: error
 
     - name: Save checkpoint
       uses: actions/cache/save@v4
       with:
         path: |
-          D:/ci/install-win
+          D:/ci/_install
           D:/ci/state-win
           D:/ci/downloads-win
           D:/ci/cache-win
           D:/ci/ccache-win
           D:/ci/tools
           D:/ci/PythonEnv
+          D:/ci/base-env.bat
+          D:/ci/base-env_deactivate.bat
+          D:/ci/.kde-ci.yml
         key: deps-win-${{ inputs.deps-sha }}-${{ inputs.patch-hash }}-ckpt-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.attempt }}
