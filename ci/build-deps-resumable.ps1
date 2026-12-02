@@ -71,9 +71,23 @@ $env:KRITACI_STATE_DIR = $state
 $env:KRITACI_DEADLINE_EPOCH = [string]([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() + $Budget - 1800)
 $env:PYTHONDONTWRITEBYTECODE = '1'
 
+# base/patch is GNU patch 2.5.9, which asserts on the lcms2 patch.  Prefer the
+# newer GNU patch copied from Git for Windows by the toolchain step.
+$gitPatch = Join-Path $base 'tools\patch\patch.exe'
+if (Test-Path $gitPatch) {
+    $patchArg = '-DPatch_EXECUTABLE=' + ($gitPatch -replace '\\', '/')
+    if ($env:KDECI_EXTRA_CMAKE_ARGS) {
+        $env:KDECI_EXTRA_CMAKE_ARGS = "$env:KDECI_EXTRA_CMAKE_ARGS $patchArg"
+    } else {
+        $env:KDECI_EXTRA_CMAKE_ARGS = $patchArg
+    }
+    Write-Host "## Using GNU patch: $gitPatch"
+}
+
 # The Windows pipeline seeds deps-build-tools.yml as well as krita-deps.yml.
-# ext_patch must be installed before the Krita deps use patch.exe; otherwise
-# the build falls back to Strawberry's patch.exe, which crashes on lcms2.
+# Keep the same seed so base/patch, base/strawberryperl and base/nasm are
+# built; the CMake patch steps themselves are pinned to the newer Git patch
+# above, because the base/patch 2.5.9 binary asserts on lcms2.
 $allSeed = Join-Path $deps 'all-deps-to-build.yml'
 Write-Host '## Combining deps-build-tools.yml and krita-deps.yml'
 & python (Join-Path $deps 'tools\concatenate-files.py') `

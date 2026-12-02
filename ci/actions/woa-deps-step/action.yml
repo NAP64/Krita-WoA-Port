@@ -100,6 +100,30 @@ runs:
           Remove-Item $zip, 'D:\ci\tools\ccache-tmp' -Recurse -Force -ErrorAction SilentlyContinue
         }
 
+        # --- newer GNU patch ---------------------------------------------------
+        # base/patch deploys GNU patch 2.5.9, which asserts on lcms2's
+        # no-newline deletion hunk.  Git for Windows ships a newer GNU patch;
+        # copy it to a space-free path and force CMake to use it.
+        $gitPatch = @(
+          'C:\Program Files\Git\usr\bin\patch.exe',
+          'C:\Program Files\Git\mingw64\bin\patch.exe',
+          'C:\Program Files\Git\clangarm64\bin\patch.exe'
+        ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+        if (-not $gitPatch) {
+          Write-Host '::error::Git for Windows patch.exe not found'
+          exit 1
+        }
+        New-Item -ItemType Directory -Force -Path D:\ci\tools\patch | Out-Null
+        # Keep patch.exe outside the Git tree only to avoid the space in
+        # "Program Files"; msys-2.0.dll is still found via the runner PATH.
+        Copy-Item $gitPatch D:\ci\tools\patch\patch.exe -Force
+        $patchVersion = & D:\ci\tools\patch\patch.exe --version
+        if ($LASTEXITCODE -ne 0) {
+          Write-Host '::error::failed to run the Git for Windows GNU patch'
+          exit 1
+        }
+        Write-Host ($patchVersion | Select-Object -First 1)
+
         # --- krita-deps-management --------------------------------------------
         # NOTE: -c core.autocrlf=false is required on Windows runners (their
         # system git config sets autocrlf=true, which would check the tree out
