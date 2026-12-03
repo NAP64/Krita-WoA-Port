@@ -47,9 +47,9 @@ env:
   DEPS_WIN_BRANCH: ${{ vars.DEPS_WIN_BRANCH || 'master' }}
   # Bump this when the cache/checkpoint format changes, not on every CI edit.
   CACHE_VERSION: v3
-  # Use the native aarch64 toolchain, matching the manual build.  The
-  # x86_64-host package's unprefixed cc defaults to an x86_64 target.
-  LLVM_MINGW_URL: ${{ vars.LLVM_MINGW_URL || 'https://github.com/mstorsjo/llvm-mingw/releases/download/20261117/llvm-mingw-20261117-ucrt-aarch64.zip' }}
+  # Last llvm-mingw release built with LLVM 22 (22.1.8), native aarch64.
+  # LLVM 23 is too new for the current Krita/deps build.
+  LLVM_MINGW_URL: ${{ vars.LLVM_MINGW_URL || 'https://github.com/mstorsjo/llvm-mingw/releases/download/20260616/llvm-mingw-20260616-ucrt-aarch64.zip' }}
   # Official Windows ARM64 layout zip; used as the Python 3.13.17 base for
   # PythonEnv instead of relying on the runner's toolcache.
   PYTHON_ARM64_URL: 'https://www.python.org/ftp/python/3.13.17/python-3.13.17-arm64.zip'
