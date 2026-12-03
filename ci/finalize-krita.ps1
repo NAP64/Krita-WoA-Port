@@ -31,6 +31,7 @@ $results = $env:KRITACI_RESULTS
 $install = Join-Path $base '_install'
 $bdir = Join-Path $base 'krita-build-win\_build'
 $state = Join-Path $base 'state-krita-win'
+$env:PYTHONPATH = Join-Path $install 'lib\site-packages'
 New-Item -ItemType Directory -Force -Path $state, $results | Out-Null
 
 if ($Mode -eq 'test') {

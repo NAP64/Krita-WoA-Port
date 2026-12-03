@@ -46,6 +46,10 @@ $bdir = Join-Path $build '_build'
 New-Item -ItemType Directory -Force -Path $bdir | Out-Null
 Set-Location $bdir
 
+# Krita consumes Python packages from the dependency install, not from the
+# base interpreter or an implicit user site.
+$env:PYTHONPATH = Join-Path $install 'lib\site-packages'
+
 if (-not (Test-Path (Join-Path $bdir 'CMakeCache.txt'))) {
     # The compiler comes from the activated environment (llvm-mingw clang,
     # matching the dependency stack); ccache is used when on PATH.
@@ -53,9 +57,10 @@ if (-not (Test-Path (Join-Path $bdir 'CMakeCache.txt'))) {
         @('-DCMAKE_C_COMPILER_LAUNCHER=ccache', '-DCMAKE_CXX_COMPILER_LAUNCHER=ccache')
     } else { @() }
     $pythonBase = 'D:/ci/python-3.13.17-arm64'
+    $pythonEnv = 'D:/ci/PythonEnv/Scripts/python.exe'
     & cmake -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DBUILD_TESTING=ON `
         -DCMAKE_SYSTEM_PROCESSOR=ARM64 `
-        -DPython_EXECUTABLE="$pythonBase/python.exe" -DPython_ROOT_DIR="$pythonBase" `
+        -DPython_EXECUTABLE="$pythonEnv" -DPython_ROOT_DIR="$pythonBase" `
         -DCMAKE_INSTALL_PREFIX=$install -DKRITA_ENABLE_PCH=OFF -DFOUNDATION_BUILD=ON `
         -DHIDE_SAFE_ASSERTS=OFF @launcher $src > (Join-Path $state 'configure.log') 2>&1
     if ($LASTEXITCODE -ne 0) {

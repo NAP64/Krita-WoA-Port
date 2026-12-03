@@ -73,11 +73,12 @@ $env:PYTHONDONTWRITEBYTECODE = '1'
 
 # The native aarch64 llvm-mingw package provides an ARM64 cc/c++; make the
 # target processor explicit for CMake's Python architecture check and Meson.
-# Pin CMake's Python search to the runner's arm64 interpreter as well.
+# Use PythonEnv for all pip/build work; base Python only supplies headers/libs.
 $pythonBase = 'D:/ci/python-3.13.17-arm64'
+$pythonEnv = 'D:/ci/PythonEnv/Scripts/python.exe'
 $cmakeArgs = @(
     '-DCMAKE_SYSTEM_PROCESSOR=ARM64',
-    "-DPython_EXECUTABLE=$pythonBase/python.exe",
+    "-DPython_EXECUTABLE=$pythonEnv",
     "-DPython_ROOT_DIR=$pythonBase"
 )
 
