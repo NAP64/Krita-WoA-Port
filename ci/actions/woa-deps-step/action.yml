@@ -424,3 +424,13 @@ runs:
           D:/ci/base-env_deactivate.bat
           D:/ci/.kde-ci.yml
         key: deps-win-${{ inputs.deps-sha }}-${{ inputs.patch-hash }}-ckpt-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.attempt }}
+
+    - name: Upload dependency build logs
+      if: failure()
+      uses: actions/upload-artifact@v4
+      with:
+        name: deps-logs-win-${{ github.run_id }}-${{ inputs.attempt }}
+        path: |
+          D:/ci/state-win/build.log
+          D:/ci/state-win/build.log.err
+        if-no-files-found: warn

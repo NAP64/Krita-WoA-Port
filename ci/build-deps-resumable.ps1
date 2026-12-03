@@ -135,7 +135,14 @@ if (-not $exited) {
 }
 $rc = $seed.ExitCode
 
-Get-Content $log -Tail 40
+if (Test-Path $log) {
+    Write-Host "## Last stdout from $log"
+    Get-Content $log -Tail 120
+}
+if (Test-Path "$log.err") {
+    Write-Host "## Last stderr from $log.err"
+    Get-Content "$log.err" -Tail 120
+}
 
 if ($timedOut) {
     # taskkill gives an arbitrary Windows exit code; never treat the budget
