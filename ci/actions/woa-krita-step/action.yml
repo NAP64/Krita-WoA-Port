@@ -163,6 +163,7 @@ runs:
         set "PATH=D:\ci\PythonEnv\Scripts;D:\ci\_install\bin;D:\ci\_install\lib;%PATH%"
         set "PYTHONPATH=D:\ci\_install\lib\site-packages"
         set "CMAKE_PREFIX_PATH=D:\ci\_install"
+        set "EXTERNALS_DOWNLOAD_DIR=D:/ci/downloads-win"
         set "KRITACI_KRITA_DIR=D:\ci\krita-win"
         set "KRITACI_VERSION=${{ inputs.version }}"
         set "KRITACI_BASE=D:\ci"
@@ -186,6 +187,7 @@ runs:
         set "PATH=D:\ci\PythonEnv\Scripts;D:\ci\_install\bin;D:\ci\_install\lib;%PATH%"
         set "PYTHONPATH=D:\ci\_install\lib\site-packages"
         set "CMAKE_PREFIX_PATH=D:\ci\_install"
+        set "EXTERNALS_DOWNLOAD_DIR=D:/ci/downloads-win"
         set "KRITACI_KRITA_DIR=D:\ci\krita-win"
         set "KRITACI_VERSION=${{ inputs.version }}"
         set "KRITACI_BASE=D:\ci"
@@ -216,6 +218,7 @@ runs:
         set "PATH=D:\ci\PythonEnv\Scripts;D:\ci\_install\bin;D:\ci\_install\lib;%PATH%"
         set "PYTHONPATH=D:\ci\_install\lib\site-packages"
         set "CMAKE_PREFIX_PATH=D:\ci\_install"
+        set "EXTERNALS_DOWNLOAD_DIR=D:/ci/downloads-win"
         set "KRITACI_BASE=D:\ci"
         set "KRITACI_RESULTS=D:\ci\results-win"
         pwsh -NoProfile -ExecutionPolicy Bypass -File "%GITHUB_WORKSPACE%\ci\finalize-krita.ps1" -Mode test

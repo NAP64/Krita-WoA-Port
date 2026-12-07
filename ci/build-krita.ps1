@@ -50,6 +50,16 @@ Set-Location $bdir
 # base interpreter or an implicit user site.
 $env:PYTHONPATH = Join-Path $install 'lib\site-packages'
 
+# base-env.bat points EXTERNALS_DOWNLOAD_DIR at <base>\cache\downloads, which
+# the dependency build never creates (it downloads into downloads-win).  Krita
+# only runs file(TO_CMAKE_PATH) when that directory exists; otherwise the raw
+# backslashes reach the generated libraqm FetchContent subbuild and CMake fails
+# with "Invalid character escape '\c'".  Use the real download cache and the
+# CMake path form.
+$downloads = Join-Path $base 'downloads-win'
+New-Item -ItemType Directory -Force -Path $downloads | Out-Null
+$env:EXTERNALS_DOWNLOAD_DIR = $downloads -replace '\\', '/'
+
 if (-not (Test-Path (Join-Path $bdir 'CMakeCache.txt'))) {
     # The compiler comes from the activated environment (llvm-mingw clang,
     # matching the dependency stack); ccache is used when on PATH.
