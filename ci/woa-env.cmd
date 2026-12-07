@@ -14,8 +14,14 @@ set "CMAKE_DIR="
 for /f "delims=" %%I in ('where cmake 2^>nul') do if not defined CMAKE_DIR set "CMAKE_DIR=%%~dpI"
 set "PWSH_DIR="
 for /f "delims=" %%I in ('where pwsh 2^>nul') do if not defined PWSH_DIR set "PWSH_DIR=%%~dpI"
-set "GIT_CMD_DIR="
-for /f "delims=" %%I in ('where git 2^>nul') do if not defined GIT_CMD_DIR set "GIT_CMD_DIR=%%~dpI"
+rem Use Git's cmd shim, not Git\bin or Git\usr\bin.  Those directories put
+rem MSYS sh.exe on PATH; mingw32-make then uses it and rewrites D:/... to
+rem /d/..., which breaks Qt syncqt's forwarding-header paths.
+set "GIT_CMD_DIR=C:\Program Files\Git\cmd"
+if not exist "%GIT_CMD_DIR%\git.exe" (
+  set "GIT_CMD_DIR="
+  for /f "delims=" %%I in ('where git 2^>nul') do if not defined GIT_CMD_DIR set "GIT_CMD_DIR=%%~dpI"
+)
 set "GH_DIR="
 for /f "delims=" %%I in ('where gh 2^>nul') do if not defined GH_DIR set "GH_DIR=%%~dpI"
 
