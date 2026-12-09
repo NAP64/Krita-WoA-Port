@@ -15,7 +15,7 @@ name: Krita Windows on ARM (WoA)
 #   * Repository variables (Settings -> Secrets and variables -> Actions ->
 #     Variables, all optional): DEPS_WIN_REPO, DEPS_WIN_BRANCH (default:
 #     krita-deps-management master, which now contains the former
-#     transition.now/win-clang21 work), LLVM_MINGW_URL, KRITA_ICO_ZIP_URL.
+#     transition.now/win-clang21 work), LLVM_MINGW_URL, KRITA_ICO_SETUP_URL.
 #   * A 'patch-drift' issue label for the drift notifications.
 
 on:
@@ -53,11 +53,12 @@ env:
   # Official Windows ARM64 layout zip; used as the Python 3.13.17 base for
   # PythonEnv instead of relying on the runner's toolcache.
   PYTHON_ARM64_URL: 'https://www.python.org/ftp/python/3.13.17/python-3.13.17-arm64.zip'
-  # Official Krita Windows zip used only to source krita.ico/kritafile.ico
-  # (icoutils does not build for aarch64).
+  # Official Krita Windows installer used only to source krita.ico/kritafile.ico
+  # (icoutils does not build for aarch64).  The portable zip does not contain
+  # them; the setup.exe keeps the installed ones under shellex\.
   # Keep this on a release that actually exists on download.kde.org; the
   # icons are version-independent, so this does not have to match the build.
-  KRITA_ICO_ZIP_URL: ${{ vars.KRITA_ICO_ZIP_URL || 'https://download.kde.org/stable/krita/5.3.5/krita-x64-5.3.5.zip' }}
+  KRITA_ICO_SETUP_URL: ${{ vars.KRITA_ICO_SETUP_URL || 'https://download.kde.org/stable/krita/5.3.5/krita-x64-5.3.5-setup.exe' }}
 
 jobs:
   detect:
@@ -82,7 +83,7 @@ jobs:
         env:
           LLVM_URL: ${{ env.LLVM_MINGW_URL }}
           PYTHON_URL: ${{ env.PYTHON_ARM64_URL }}
-          ICO_URL: ${{ env.KRITA_ICO_ZIP_URL }}
+          ICO_URL: ${{ env.KRITA_ICO_SETUP_URL }}
         run: |
           set -u
           for name in LLVM PYTHON ICO; do
@@ -272,7 +273,7 @@ jobs:
           deps-hash: ${{ needs.detect.outputs.deps_hash }}
           patch-hash: ${{ needs.detect.outputs.patch_hash }}
           llvm-mingw-url: ${{ env.LLVM_MINGW_URL }}
-          ico-zip-url: ${{ env.KRITA_ICO_ZIP_URL }}
+          ico-setup-url: ${{ env.KRITA_ICO_SETUP_URL }}
 
   woa-krita-2:
     needs: [detect, woa-krita-1]
@@ -292,7 +293,7 @@ jobs:
           deps-hash: ${{ needs.detect.outputs.deps_hash }}
           patch-hash: ${{ needs.detect.outputs.patch_hash }}
           llvm-mingw-url: ${{ env.LLVM_MINGW_URL }}
-          ico-zip-url: ${{ env.KRITA_ICO_ZIP_URL }}
+          ico-setup-url: ${{ env.KRITA_ICO_SETUP_URL }}
 
   woa-krita-3:
     needs: [detect, woa-krita-2]
@@ -312,7 +313,7 @@ jobs:
           deps-hash: ${{ needs.detect.outputs.deps_hash }}
           patch-hash: ${{ needs.detect.outputs.patch_hash }}
           llvm-mingw-url: ${{ env.LLVM_MINGW_URL }}
-          ico-zip-url: ${{ env.KRITA_ICO_ZIP_URL }}
+          ico-setup-url: ${{ env.KRITA_ICO_SETUP_URL }}
 
   release:
     needs: [detect, woa-krita-3]

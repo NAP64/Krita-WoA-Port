@@ -30,8 +30,8 @@ inputs:
   llvm-mingw-url:
     description: 'llvm-mingw release zip (must match the deps job)'
     required: true
-  ico-zip-url:
-    description: 'official Krita Windows x64 zip used to source the .ico files'
+  ico-setup-url:
+    description: 'official Krita Windows x64 setup.exe used to source the .ico files'
     required: true
   budget:
     description: 'wall-clock budget in seconds for compilation'
@@ -103,7 +103,6 @@ runs:
           D:/ci/state-krita-win
           D:/ci/results-win
           D:/ci/ico
-          D:/ci/krita-ico-source.zip
         key: krita-win-${{ inputs.version }}-${{ inputs.deps-sha }}-${{ inputs.patch-hash }}-ckpt-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.attempt }}
         restore-keys: |
           krita-win-${{ inputs.version }}-${{ inputs.deps-sha }}-${{ inputs.patch-hash }}-
@@ -192,7 +191,7 @@ runs:
         set "KRITACI_VERSION=${{ inputs.version }}"
         set "KRITACI_BASE=D:\ci"
         set "KRITACI_RESULTS=D:\ci\results-win"
-        set "KRITACI_ICO_ZIP=${{ inputs.ico-zip-url }}"
+        set "KRITACI_ICO_SETUP=${{ inputs.ico-setup-url }}"
         pwsh -NoProfile -ExecutionPolicy Bypass -File "%GITHUB_WORKSPACE%\ci\finalize-krita.ps1" -Mode package
         if errorlevel 1 exit /b %ERRORLEVEL%
         echo. > D:\ci\state-krita-win\FINALIZED
@@ -243,5 +242,4 @@ runs:
           D:/ci/state-krita-win
           D:/ci/results-win
           D:/ci/ico
-          D:/ci/krita-ico-source.zip
         key: krita-win-${{ inputs.version }}-${{ inputs.deps-sha }}-${{ inputs.patch-hash }}-ckpt-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.attempt }}
