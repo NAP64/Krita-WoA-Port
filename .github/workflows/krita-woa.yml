@@ -19,8 +19,7 @@ name: Krita Windows on ARM (WoA)
 #   * A 'patch-drift' issue label for the drift notifications.
 
 on:
-  schedule:
-    - cron: '0 6 * * *'
+  # Scheduled builds are disabled; trigger manually via workflow_dispatch.
   workflow_dispatch:
     inputs:
       krita_version:

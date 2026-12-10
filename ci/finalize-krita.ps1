@@ -125,6 +125,7 @@ $pkgOut = Join-Path $base 'package'
 New-Item -ItemType Directory -Force -Path $pkgOut | Out-Null
 Set-Location $pkgOut
 & python (Join-Path $src 'packaging\windows\package-complete.py') `
+    --no-interactive `
     --src-dir $src --deps-install-dir $install --krita-install-dir $install `
     --package-name "krita-woa-$version" > (Join-Path $state 'packaging.log') 2>&1
 if ($LASTEXITCODE -ne 0) {
